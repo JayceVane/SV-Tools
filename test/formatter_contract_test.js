@@ -455,6 +455,38 @@ test('带分组注释的跨行参数实例选区与正文保持同样布局', ()
 });
 
 
+test('模块头混合普通端口和接口端口时，尾逗号共享同一列', () => {
+    const source = `module axis_afifo #(
+    parameter DATA_WIDTH = 8  ,
+    parameter DEPTH      = 128,
+    parameter CDC_LEVEL  = 2  ,
+    parameter HAS_TLAST  = 0
+) (
+    input  clk_m  ,
+    input  rst_n_m,
+    input  clk_s  ,
+    input  rst_n_s,
+    axis_if.master m      , // master port
+    axis_if.slave s
+);
+endmodule
+`;
+    for (const alignComma of [true, false]) {
+        const output = formatStable(source, { alignComma });
+        const ports = output.split('\n').filter(line => /^\s+(?:input\b|axis_if\.)/.test(line));
+        const commas = ports.slice(0, -1).map(line => line.indexOf(','));
+        assert.equal(ports.length, 6, output);
+        assert.ok(commas.every(column => column >= 0), output);
+        assert.equal(new Set(commas).size === 1, alignComma, output);
+        if (!alignComma) {
+            assert.ok(ports.slice(0, -1).every(line => /\w,/.test(line)), output);
+        }
+        assert.match(ports[4], /\bm\s*, \/\/ master port$/);
+        assert.match(ports[5], /axis_if\.slave s$/);
+        assert.equal(significant(output), significant(source), output);
+    }
+});
+
 const taskDefaultArguments = require('node:fs').readFileSync(path.join(__dirname, '../example/ex20_task_argument_defaults.sv'), 'utf8');
 
 for (const options of [{}, { inlineCompact: false }, { alignComma: false }, { useTab: true }, { portNameGap: 1 }, { portNameGap: 4 }]) {
