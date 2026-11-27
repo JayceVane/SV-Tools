@@ -9,6 +9,8 @@ const MAX_INCLUDE_SNAPSHOT_BYTES = 64 * 1024 * 1024;
 const MAX_INCLUDE_SNAPSHOT_FILES = 4096;
 const MAX_INCLUDE_SNAPSHOT_ENTRIES = 16384;
 const MAX_WRAPPER_BYTES = 4 * 1024 * 1024;
+const TIME_SCALE_LINE = /^\s*(timeunit|timeprecision)\s+([0-9]+(?:\.[0-9]+)?)\s*(s|ms|us|ns|ps|fs)\s*;/i;
+const MAX_TIME_SCALE_SCAN_BYTES = 256 * 1024;
 
 /** @param {string} value Yosys 命令中的单个词。@returns {string} 带引用的词；拒绝换行与 NUL。 */
 function yosysQuote(value) {
@@ -40,8 +42,8 @@ function buildYosysScript({ sources, top, outputPath, includeDirs = [], frontend
     return [reader + ' ' + args.join(' '), 'prep -top ' + top, 'check', 'write_json ' + fileWord(outputPath), ''].join('\n');
 }
 
-/** @param {{sources:string[],defines?:string[]}} input @returns {string} 宏经 HDL 预处理器传递，避免脚本引号改变宏正文。 */
-function buildSourceWrapper({ sources, defines = [] }) {
+/** @param {{sources:string[],defines?:string[],timescale?:object}} input @returns {string} 宏经 HDL 预处理器传递，避免脚本引号改变宏正文。 */
+function buildSourceWrapper({ sources, defines = [], timescale }) {
     if (!Array.isArray(sources) || !sources.length || sources.length > MAX_SOURCES || !Array.isArray(defines) || defines.length > MAX_SOURCES) {
         throw new Error('电路源文件或宏配置数量无效');
     }
@@ -57,7 +59,42 @@ function buildSourceWrapper({ sources, defines = [] }) {
         if (!match) throw new Error('电路宏名称无效：' + define.slice(0, 80));
         return '`define ' + match[1] + (match[2] === undefined ? '' : ' ' + match[2]);
     });
-    return [...macros, ...sources.map(file => '`include ' + yosysQuote(file.replace(/\\/g, '/'))), ''].join('\n');
+    // 所有源文件被 include 进同一个编译单元：SystemVerilog 要求首个 timeunit/timeprecision
+    // 出现在该单元任何条目之前，否则 slang 直接报错（依赖文件先于带时间声明的文件时必现）。
+    // 把最先声明的时间标度提到 wrapper 顶部；后续文件里的同名声明由 slang 接受。
+    const time = timescale
+        ? [timescale.timeunit ? 'timeunit ' + timescale.timeunit + ';' : '',
+            timescale.timeprecision ? 'timeprecision ' + timescale.timeprecision + ';' : ''].filter(Boolean)
+        : [];
+    return [...time, ...macros, ...sources.map(file => '`include ' + yosysQuote(file.replace(/\\/g, '/'))), ''].join('\n');
+}
+
+/** 按 include 顺序找最先出现的时间标度声明；只读每个文件前 256 KiB，读不到就跳过。 */
+async function leadingTimeDeclarations(sourceRoot, sources) {
+    let scanned = 0;
+    for (const file of sources) {
+        let text;
+        try {
+            const absolute = path.resolve(sourceRoot, file);
+            const stat = await fs.stat(absolute);
+            if (!stat.isFile()) continue;
+            scanned += Math.min(stat.size, MAX_TIME_SCALE_SCAN_BYTES);
+            if (scanned > MAX_WRAPPER_BYTES) break;
+            const handle = await fs.open(absolute, 'r');
+            try {
+                const buffer = Buffer.alloc(Math.min(stat.size, MAX_TIME_SCALE_SCAN_BYTES));
+                const { bytesRead } = await handle.read(buffer, 0, buffer.length, 0);
+                text = buffer.subarray(0, bytesRead).toString('utf8');
+            } finally { await handle.close(); }
+        } catch { continue; }
+        const found = {};
+        for (const line of text.split(/\r?\n/)) {
+            const match = TIME_SCALE_LINE.exec(line);
+            if (match) found[match[1].toLowerCase()] ??= match[2] + match[3].toLowerCase();
+        }
+        if (found.timeunit || found.timeprecision) return found;
+    }
+    return null;
 }
 
 /** Yosys 的 -I 参数保留引号；对不能直接表达的路径使用任务私有目录别名。 */
@@ -119,7 +156,8 @@ async function runYosysCircuit(options) {
     const bundled = isBundled ? await require('./yosys-bundled').prepareBundledYosys({ ...options, directory }) : null;
     const wrapperSources = bundled ? bundled.sources : frontend === 'slang'
         ? sources.map(file => path.relative(path.dirname(wrapperPath), path.resolve(sourceRoot, file))) : sources;
-    await fs.writeFile(wrapperPath, buildSourceWrapper({ ...options, sources: wrapperSources }), 'utf8');
+    const timescale = frontend === 'slang' ? await leadingTimeDeclarations(sourceRoot, sources) : null;
+    await fs.writeFile(wrapperPath, buildSourceWrapper({ ...options, sources: wrapperSources, timescale }), 'utf8');
     const aliases = bundled ? { directories: bundled.includeDirs, sourceDirectories: bundled.sourceDirectories } : await includeAliases(options);
     const inputPath = bundled ? bundled.inputPath : frontend === 'slang' ? path.relative(sourceRoot, wrapperPath).replace(/\\/g, '/') : wrapperPath;
     await fs.writeFile(scriptPath, buildYosysScript({ ...options, frontend, sources: [inputPath], includeDirs: aliases.directories,
@@ -150,4 +188,4 @@ async function runYosysCircuit(options) {
     // Slang 的 src 可能是相对 guest 路径，先按 WASI 根解析，再由 Worker 映射回宿主。
     return { filePath, sourceRoot: bundled ? '/' : sourceRoot, sourceDirectories: aliases.sourceDirectories };
 }
-module.exports = { buildYosysScript, buildSourceWrapper, runYosysCircuit, yosysQuote };
+module.exports = { buildYosysScript, buildSourceWrapper, leadingTimeDeclarations, runYosysCircuit, yosysQuote };
