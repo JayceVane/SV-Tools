@@ -36,6 +36,7 @@ pub fn generate_testbench(info: &ModuleInfo, options: &GadgetOptions) -> String 
         .iter()
         .filter(|port| {
             port.direction == "input"
+                && port.interface.is_none()
                 && !info.clocks.contains(&port.name)
                 && !info.resets.contains(&port.name)
         })
@@ -103,6 +104,19 @@ fn declare_param(params: &[Param]) -> String {
 fn declare_signals(ports: &[Port]) -> String {
     let mut text = String::new();
     for port in ports {
+        // 接口端口不能声明成 logic 信号；给出接口实例化占位，由用户补齐参数与连接。
+        if let Some(interface) = &port.interface {
+            let modport = interface
+                .modport
+                .as_deref()
+                .map(|modport| format!(".{modport}"))
+                .unwrap_or_default();
+            text.push_str(&format!(
+                "\t// TODO: 接口端口 {} ({}{}) 需实例化接口后连接，例如：\n\t// {} {}();\n",
+                port.name, interface.name, modport, interface.name, port.name
+            ));
+            continue;
+        }
         let kind = if port.direction == "inout" {
             "wire"
         } else {
@@ -213,6 +227,24 @@ mod release_tests {
             text.contains("initial begin\n\t\t#10;\n\t\trepeat(10) @(posedge clk);"),
             "{text}"
         );
+    }
+
+    #[test]
+    fn interface_ports_get_a_placeholder_instead_of_an_invalid_logic_declaration() {
+        let text = generated(
+            "module axis_afifo(input clk, axis_if.master m, axis_if.slave s);
+             axis_if #(.TDATA_W(8)) m(.aclk(clk));
+             axis_if #(.TDATA_W(8)) s(.aclk(clk));
+             endmodule",
+        );
+        // 不能生成 logic axis_if.master m; 这类非法声明，也不能把它当普通输入驱动。
+        assert!(!text.contains("logic axis_if"), "{text}");
+        assert!(text.contains("// TODO: 接口端口 m (axis_if.master)"), "{text}");
+        assert!(text.contains("// axis_if m();"), "{text}");
+        assert!(!text.contains("m = '0;"), "{text}");
+        // 例化连接仍然保留接口端口。
+        assert!(text.contains(".m "), "{text}");
+        assert!(text.contains(".s "), "{text}");
     }
 
     #[test]
