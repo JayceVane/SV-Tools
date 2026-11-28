@@ -234,12 +234,28 @@ fn parse_ports(text: &str, ports: &mut Vec<Port>) -> Result<(), String> {
         } else {
             prefix
         };
-        // 接口端口带方向（`input axis_if.slave s`）说明连接语义被改写，仍拒绝猜测。
+        // 接口端口不能声明方向（Vivado: VRFC 10-8369）；方向由 modport 决定，这里给出可操作的提示。
         if found_direction.is_some() {
             if current_direction.is_empty() {
                 return Err(unsupported_port(declaration));
             }
-            size = port_size(ptype).ok_or_else(|| unsupported_port(declaration))?;
+            if let Some(value) = port_size(ptype) {
+                size = value;
+            } else if let Some(interface) = interface_type(ptype) {
+                let suggested = interface
+                    .modport
+                    .clone()
+                    .map(|modport| format!("{}.{}", interface.name, modport))
+                    .unwrap_or_else(|| interface.name.clone());
+                return Err(format!(
+                    "无法生成模板：端口声明 `{}` 无法解析；接口端口不能声明方向（方向由 modport 决定，应写成 `{} {}`），其他用户类型或数组请先转换为明确的位向量接口",
+                    declaration.trim(),
+                    suggested,
+                    name.as_str()
+                ));
+            } else {
+                return Err(unsupported_port(declaration));
+            }
         } else if let Some(interface) = interface_type(ptype) {
             size = interface
                 .modport
@@ -298,6 +314,15 @@ fn interface_type(prefix: &str) -> Option<InterfaceType> {
         };
         let identifier = Regex::new(r"^[a-zA-Z_][\w$]*$").unwrap();
         if !identifier.is_match(left) || right.is_some_and(|right| !identifier.is_match(right)) {
+            return None;
+        }
+        // 内建类型不是接口，交给 port_size 处理或按不支持拒绝。
+        if matches!(
+            left,
+            "bit" | "logic" | "reg" | "wire" | "byte" | "shortint" | "int" | "longint"
+                | "integer" | "time" | "real" | "shortreal" | "realtime" | "string"
+                | "chandle" | "event" | "void"
+        ) {
             return None;
         }
         if name.is_some() {
@@ -875,11 +900,20 @@ mod release_tests {
         let plain = parse_module("module m2(input clk, axi_if bus); endmodule", &GadgetOptions::default()).unwrap();
         assert_eq!(plain.ports[1].size, "axi_if");
         assert!(plain.ports[1].interface.is_some());
-        // 带方向的接口连接语义不同，仍明确拒绝而不是猜测。
+        // 接口端口不能声明方向（Vivado VRFC 10-8369），拒绝时给出改写提示。
         for declaration in ["input axis_if.slave s", "input logic [7:0] mem [0:3]"] {
             let source = format!("module unsupported({declaration}); endmodule");
             assert!(parse_module(&source, &GadgetOptions::default()).is_none(), "{declaration}");
         }
+        let error = match parse_module_checked(
+            "module bad(input axis_if.slave s); endmodule",
+            &GadgetOptions::default(),
+        ) {
+            Ok(_) => panic!("带方向的接口端口应被拒绝"),
+            Err(error) => error,
+        };
+        assert!(error.contains("不能声明方向"), "{error}");
+        assert!(error.contains("axis_if.slave s"), "{error}");
     }
 
     #[test]
