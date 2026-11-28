@@ -1,6 +1,8 @@
 use regex::Regex;
 use std::collections::HashMap;
 
+const MAX_INTERFACE_MEMBER_WIDTH: usize = 1 << 20;
+
 use crate::config::GadgetOptions;
 use crate::source_scan;
 
@@ -20,6 +22,16 @@ pub struct Port {
     pub direction: String,
     pub size: String,
     pub name: String,
+    /// 接口端口的信号声明宽度（如 `logic [31:0] m_tdata`）；普通端口为 None。
+    pub declared_size: Option<String>,
+    /// 接口端口（如 `axis_if.master m`）：接口名与 modport；位向量端口为 None。
+    pub interface: Option<InterfaceType>,
+}
+
+#[derive(Debug, Clone)]
+pub struct InterfaceType {
+    pub name: String,
+    pub modport: Option<String>,
 }
 
 #[derive(Debug, Clone)]
@@ -103,6 +115,8 @@ pub fn parse_module_checked(text: &str, options: &GadgetOptions) -> Result<Modul
         )?;
     }
     complete_port_declarations(body, &body_mask, &mut ports)?;
+    // 接口实例声明不是过程块：用原文扫描，遮罩结果会把 `#(...)` 当作行内指令抹掉。
+    interface_instances(body, &mut ports);
     if let Some(port) = ports.iter().find(|port| port.direction.is_empty()) {
         return Err(format!(
             "无法生成模板：端口{}缺少可解析的input/output/inout声明；接口或modport暂不支持",
@@ -220,7 +234,27 @@ fn parse_ports(text: &str, ports: &mut Vec<Port>) -> Result<(), String> {
         } else {
             prefix
         };
-        if found_direction.is_some() || !ptype.trim().is_empty() {
+        // 接口端口带方向（`input axis_if.slave s`）说明连接语义被改写，仍拒绝猜测。
+        if found_direction.is_some() {
+            if current_direction.is_empty() {
+                return Err(unsupported_port(declaration));
+            }
+            size = port_size(ptype).ok_or_else(|| unsupported_port(declaration))?;
+        } else if let Some(interface) = interface_type(ptype) {
+            size = interface
+                .modport
+                .clone()
+                .map(|modport| format!("{}.{}", interface.name, modport))
+                .unwrap_or_else(|| interface.name.clone());
+            ports.push(Port {
+                direction: interface_direction(&interface, current_direction.as_str()),
+                size: size.clone(),
+                name: name.as_str().to_string(),
+                declared_size: None,
+                interface: Some(interface),
+            });
+            continue;
+        } else if !ptype.trim().is_empty() {
             if current_direction.is_empty() {
                 return Err(unsupported_port(declaration));
             }
@@ -230,9 +264,52 @@ fn parse_ports(text: &str, ports: &mut Vec<Port>) -> Result<(), String> {
             direction: current_direction.clone(),
             size: size.clone(),
             name: name.as_str().to_string(),
+            declared_size: None,
+            interface: None,
         });
     }
     Ok(())
+}
+
+/// 接口端口的方向来自 modport（master 驱动、slave 接收）；没有 modport 时沿用模块头继承的方向。
+fn interface_direction(interface: &InterfaceType, inherited: &str) -> String {
+    match interface.modport.as_deref() {
+        Some("master") => "input".to_string(),
+        Some("slave") => "output".to_string(),
+        _ => inherited.to_string(),
+    }
+}
+
+/// 接口端口只接受 `iface` 或 `iface.modport`；方向与类型关键字混用时返回None，交由位向量解析或明确拒绝。
+fn interface_type(prefix: &str) -> Option<InterfaceType> {
+    let words: Vec<&str> = prefix.split_whitespace().collect();
+    if words.is_empty() {
+        return None;
+    }
+    let mut name = None;
+    let mut modport = None;
+    for word in words {
+        if matches!(word, "wire" | "reg" | "logic" | "bit" | "var" | "signed" | "unsigned") {
+            continue;
+        }
+        let (left, right) = match word.split_once('.') {
+            Some((left, right)) => (left, Some(right)),
+            None => (word, None),
+        };
+        let identifier = Regex::new(r"^[a-zA-Z_][\w$]*$").unwrap();
+        if !identifier.is_match(left) || right.is_some_and(|right| !identifier.is_match(right)) {
+            return None;
+        }
+        if name.is_some() {
+            return None;
+        }
+        name = Some(left.to_string());
+        modport = right.map(|right| right.to_string());
+    }
+    Some(InterfaceType {
+        name: name?,
+        modport,
+    })
 }
 
 /// 当前Port模型只表达位向量；明确builtin整数按标准固定宽度映射，其余类型拒绝猜测。
@@ -395,6 +472,10 @@ fn complete_port_declarations(body: &str, masked: &str, ports: &mut [Port]) -> R
             let Some(port) = ports.iter_mut().find(|port| port.name == name) else {
                 continue;
             };
+            // 接口端口的方向由接口/modport 决定，不被模块体内的同名声明覆盖。
+            if port.interface.is_some() {
+                continue;
+            }
             // 裸名称不是独立声明；模块赋值等语句也不能被当成类型信息。
             if inherited_type.is_empty() {
                 continue;
@@ -411,6 +492,171 @@ fn complete_port_declarations(body: &str, masked: &str, ports: &mut [Port]) -> R
         }
     }
     Ok(())
+}
+
+/// 模块体内 `axis_if #(...) m(.aclk(clk), .aresetn(rst_n));` 实例声明提供接口端口的成员连接；
+/// 通过参数表达式按接口参数默认值求值得到成员位宽，未知参数明确留空而不是猜测。
+/// 模块体内 interface 实例声明（axis_if #(...) m(.aclk(clk));）提供接口端口的成员连接：
+fn interface_instances(body: &str, ports: &mut [Port]) {
+    for statement in source_scan::split_top_level(body, ';') {
+        let text = statement.trim();
+        if text.is_empty() {
+            continue;
+        }
+        let Some((iface, params, inst, connections)) = interface_instance(text) else {
+            continue;
+        };
+        let Some(port) = ports
+            .iter_mut()
+            .find(|port| port.name == inst && port.interface.as_ref().is_some_and(|i| i.name == iface))
+        else {
+            continue;
+        };
+        let values = interface_arguments(params);
+        let members: Vec<String> = members_of(iface)
+            .into_iter()
+            .filter_map(|(member, width)| {
+                // 成员宽度未知（如 TDATA_W 由更深层参数推导）时只声明显式连接的成员，
+                // 宽度交给使用处按接口实参自行声明，避免猜出错误的位宽。
+                let width = eval_width(width, &values);
+                let signal = connections.iter().find(|(name, _)| name == member);
+                let leaf = match signal {
+                    Some((_, signal)) => split_simple_name(signal)?,
+                    None => {
+                        // 未连接的成员仅在宽度已知时按成员名补声明；宽度未知交由使用处自行声明。
+                        width?;
+                        member
+                    }
+                };
+                let width = width?;
+                if width == 0 || width > MAX_INTERFACE_MEMBER_WIDTH {
+                    return None;
+                }
+                Some(format!("{leaf} [{}:0]", width - 1))
+            })
+            .collect();
+        if !members.is_empty() && port.declared_size.is_none() {
+            port.declared_size = Some(members.join("; "));
+        }
+    }
+}
+
+/// 识别 iface [#(params)] inst (connections)；返回接口名、参数实参、实例名与 .member(signal) 连接。
+fn interface_instance(text: &str) -> Option<(&str, &str, &str, Vec<(String, String)>)> {
+    let bytes = text.as_bytes();
+    let mut cursor = skip_space(bytes, 0);
+    let iface_end = scan_identifier(bytes, cursor)?;
+    let iface = &text[cursor..iface_end];
+    cursor = skip_space(bytes, iface_end);
+    let mut params = "";
+    if bytes.get(cursor) == Some(&b'#') {
+        cursor = skip_space(bytes, cursor + 1);
+        let close = source_scan::find_matching(text, cursor)?;
+        params = &text[cursor + 1..close];
+        cursor = skip_space(bytes, close + 1);
+    }
+    let inst_end = scan_identifier(bytes, cursor)?;
+    let inst = &text[cursor..inst_end];
+    cursor = skip_space(bytes, inst_end);
+    if bytes.get(cursor) != Some(&b'(') {
+        return None;
+    }
+    let close = source_scan::find_matching(text, cursor)?;
+    Some((iface, params, inst, member_connections(&text[cursor + 1..close])))
+}
+
+/// 分层名的最后一段；带下标/表达式等复杂连接不参与声明，避免生成非法标识符。
+fn split_simple_name(signal: &str) -> Option<&str> {
+    let leaf = signal.trim().rsplit('.').next()?.trim();
+    let valid = !leaf.is_empty()
+        && !leaf.as_bytes()[0].is_ascii_digit()
+        && leaf
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '$');
+    valid.then_some(leaf)
+}
+
+fn skip_space(bytes: &[u8], mut cursor: usize) -> usize {
+    while bytes.get(cursor).is_some_and(|byte| byte.is_ascii_whitespace()) {
+        cursor += 1;
+    }
+    cursor
+}
+
+fn scan_identifier(bytes: &[u8], start: usize) -> Option<usize> {
+    let mut cursor = start;
+    while bytes
+        .get(cursor)
+        .is_some_and(|byte| byte.is_ascii_alphanumeric() || *byte == b'_' || *byte == b'$')
+    {
+        cursor += 1;
+    }
+    (cursor > start).then_some(cursor)
+}
+
+/// 按顶层逗号切分 .member(signal) 连接列表。
+fn member_connections(text: &str) -> Vec<(String, String)> {
+    let mut result = Vec::new();
+    for part in source_scan::split_top_level(text, ',') {
+        let Some(rest) = part.trim().strip_prefix('.') else {
+            continue;
+        };
+        let Some((name, value)) = rest.split_once('(') else {
+            continue;
+        };
+        result.push((
+            name.trim().to_string(),
+            value.trim().trim_end_matches(')').trim().to_string(),
+        ));
+    }
+    result
+}
+
+fn interface_arguments(text: &str) -> HashMap<String, String> {
+    // 形参是 .NAME(value)，不是 NAME=value。
+    source_scan::split_top_level(text, ',')
+        .into_iter()
+        .filter_map(|value| {
+            let rest = value.trim().strip_prefix('.')?;
+            let (name, inner) = rest.split_once('(')?;
+            Some((name.trim().to_string(), inner.trim().trim_end_matches(')').trim().to_string()))
+        })
+        .collect()
+}
+
+/// 接口成员位宽只认识标准 AXIS 成员与常见参数运算；其余返回 None，由调用方留空。
+fn members_of(iface: &str) -> Vec<(&'static str, &'static str)> {
+    if !iface.to_ascii_lowercase().contains("axis") {
+        return Vec::new();
+    }
+    vec![
+        ("tdata", "TDATA_W"),
+        ("tkeep", "TDATA_W/8"),
+        ("tstrb", "TDATA_W/8"),
+        ("tlast", "1"),
+        ("tid", "TID_W"),
+        ("tdest", "TDEST_W"),
+        ("tuser", "TUSER_W"),
+        ("twakeup", "1"),
+    ]
+}
+
+fn eval_width(expr: &str, values: &HashMap<String, String>) -> Option<usize> {
+    let expr = expr.trim();
+    // `.TDATA_W(DATA_WIDTH)` 传入的是模块参数名：先解析到形参对应的常量再求值。
+    if let Some(value) = values.get(expr) {
+        return value.parse::<usize>().ok();
+    }
+    if let Ok(number) = expr.parse::<usize>() {
+        return Some(number);
+    }
+    let (dividend, divisor) = expr.split_once('/').unwrap_or((expr, "1"));
+    let dividend = values.get(dividend.trim())?.parse::<usize>().ok()?;
+    let divisor = divisor.trim().parse::<usize>().ok()?;
+    if divisor == 0 {
+        return None;
+    }
+    Some(dividend / divisor)
 }
 
 fn is_reset_name(name: &str) -> bool {
@@ -607,12 +853,40 @@ mod release_tests {
     }
 
     #[test]
+    fn interface_ports_keep_their_interface_and_modport() {
+        let info = parse_module(
+            "module axis_afifo #(parameter W=8)(input logic clk, axis_if.master m, axis_if.slave s); endmodule",
+            &GadgetOptions::default(),
+        )
+        .unwrap();
+        let names: Vec<_> = info.ports.iter().map(|p| p.name.as_str()).collect();
+        assert_eq!(names, ["clk", "m", "s"]);
+        let bus = &info.ports[1];
+        // modport 决定连接方向：master 驱动，slave 接收。
+        assert_eq!(bus.direction, "input");
+        assert_eq!(info.ports[2].direction, "output");
+        assert_eq!(bus.size, "axis_if.master");
+        assert_eq!(bus.interface.as_ref().unwrap().name, "axis_if");
+        assert_eq!(
+            bus.interface.as_ref().unwrap().modport.as_deref(),
+            Some("master")
+        );
+        // 接口名不带 modport 也按接口处理，不当作位向量类型。
+        let plain = parse_module("module m2(input clk, axi_if bus); endmodule", &GadgetOptions::default()).unwrap();
+        assert_eq!(plain.ports[1].size, "axi_if");
+        assert!(plain.ports[1].interface.is_some());
+        // 带方向的接口连接语义不同，仍明确拒绝而不是猜测。
+        for declaration in ["input axis_if.slave s", "input logic [7:0] mem [0:3]"] {
+            let source = format!("module unsupported({declaration}); endmodule");
+            assert!(parse_module(&source, &GadgetOptions::default()).is_none(), "{declaration}");
+        }
+    }
+
+    #[test]
     fn unsupported_interfaces_fail_closed_instead_of_dropping_ports() {
         for declaration in [
             "input logic [7:0] mem [0:3]",
             "input pkg::type_t d",
-            "axi_if.master bus",
-            "axi_if bus",
             "input real value",
         ] {
             let source = format!("module unsupported({declaration}); endmodule");

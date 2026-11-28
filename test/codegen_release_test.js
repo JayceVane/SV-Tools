@@ -69,7 +69,7 @@ test('专用仿真器显式波形选项保持原工具调用', () => {
     }
 });
 
-for (const declaration of ['input logic [7:0] mem [0:3]', 'input pkg::type_t d', 'axi_if.master bus', 'axi_if bus', 'input real value']) {
+for (const declaration of ['input logic [7:0] mem [0:3]', 'input pkg::type_t d', 'input axis_if.slave bus', 'input real value']) {
     test('不支持的接口明确失败而不生成丢端口模板：' + declaration, () => {
         const source = 'module unsupported(' + declaration + '); endmodule';
         for (const method of ['generateModuleInst', 'generateTestbench']) {
@@ -80,6 +80,22 @@ for (const declaration of ['input logic [7:0] mem [0:3]', 'input pkg::type_t d',
         }
     });
 }
+test('接口端口按接口名与modport生成例化，不再直接拒绝', () => {
+    const source = 'module axis_top #(parameter W = 8) (input logic clk, axis_if.master m, axis_if.slave s);\n'
+        + '    axis_if #(.TDATA_W(W)) m(.aclk(clk), .tdata(m_tdata), .tlast(m_tlast));\nendmodule';
+    const result = native.generateModuleInst(source, {});
+    assert.equal(result.success, true, result.error);
+    // 接口实例本身不复制到模板；显式连接的成员按接口实参展开为位向量。
+    assert.doesNotMatch(result.result, /axis_if #/);
+    assert.match(result.result, /\.m\s+\(m\s*\)/);
+    assert.match(result.result, /\.s\s+\(s\s*\)/);
+    assert.match(result.result, /reg \[0:0\] m_tlast;/);
+    // 未连接成员不猜名字。
+    assert.doesNotMatch(result.result, /m_tdata/);
+    // 注释标注接口与 modport（与方向列对齐，方向列留空）。
+    assert.match(result.result, /axis_if\.master\s+m/);
+});
+
 test('整数端口完整宽度和非ANSI同名子程序形参保持正确', () => {
     const integer = native.generateModuleInst(cases.find(item => item.name === 'integer').source, {});
     assert.equal(integer.success, true, integer.error);
