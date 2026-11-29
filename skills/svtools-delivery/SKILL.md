@@ -29,7 +29,7 @@ description: RTL 设计/验证交付规范：设计与验证职责分离、需�
 
 ## 模块任务交接
 
-采用架构计划和 Agent 交接时，读取 [workflow.md](references/workflow.md)：`design plan/tasks/claim/submit/return/review/evidence` 提供可执行状态、候选与证据当前性；不要只在聊天中宣称任务完成。插件设计进展只读展示相同记录。它校验本地产物一致性，不能自动证明工具运行、独立性或功能正确。
+采用架构计划和 Agent 交接时，先按[架构版本交接](references/workflow.md#架构版本交接)将模块的架构基线纳入候选输入，再按[从仿真到交付](references/workflow.md#从仿真到交付)完成运行、取证、复核和归档。用 `design plan/tasks/claim/submit/return/review/evidence` 管理状态和当前性，插件设计进展只读展示相同记录。功能结论由主 Agent 依据独立检查和原始产物复核。
 
 ## M5 联合验收
 

@@ -2,6 +2,14 @@
 
 All notable changes to the SystemVerilog VSCode Extension will be documented in this file.
 
+## [4.3.0] - 2026-11-29
+
+- 设计笔记支持源码锚点、富文本编辑、版本记录及 Markdown/HTML/PDF 导出；设计讲解联动规则、源码、运行证据与波形。
+- 独立结构前端支持 interface/modport 架构检查、图文报告与实现桩，交付 Skill 明确架构版本、RTL 候选和验证证据的交接。
+- 改进架构图、接口详情、时钟复位视图及 Vivado 工程概览与资产操作。
+- 模块例化与测试台生成保留接口端口；未知 modport 不猜测方向，同一接口声明的多个端口逐一连接。修复模块头混合普通端口和接口端口时的逗号对齐，并加入 Golden。
+- Windows x64 的自动回归、真实工具和扩展宿主验证作为发布门槛。开发者对照与盲审移至 4.4。
+
 ## [4.2.1] - 2026-11-17
 
 - Vivado 工程的文件视图新增默认折叠的 IP 和 Block Design 分组。工程标题显示所在目录，便于区分同名工程。

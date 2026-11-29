@@ -117,7 +117,13 @@ pub fn parse_module_checked(text: &str, options: &GadgetOptions) -> Result<Modul
     complete_port_declarations(body, &body_mask, &mut ports)?;
     // 接口实例声明不是过程块：用原文扫描，遮罩结果会把 `#(...)` 当作行内指令抹掉。
     interface_instances(body, &mut ports);
-    if let Some(port) = ports.iter().find(|port| port.direction.is_empty()) {
+    if let Some(port) = ports
+        .iter()
+        .find(|port| {
+            port.direction.is_empty()
+                && !port.interface.as_ref().is_some_and(|interface| interface.modport.is_some())
+        })
+    {
         return Err(format!(
             "无法生成模板：端口{}缺少可解析的input/output/inout声明；接口或modport暂不支持",
             port.name
@@ -217,6 +223,7 @@ fn parse_ports(text: &str, ports: &mut Vec<Port>) -> Result<(), String> {
     let identifier = Regex::new(r"(?P<name>[a-zA-Z_$][\w$]*)\s*$").unwrap();
     let mut current_direction = String::new();
     let mut size = String::new();
+    let mut current_interface: Option<InterfaceType> = None;
     for part in split_declarations(text, ',') {
         let declaration = split_declarations(part, '=')[0].trim();
         let name = identifier
@@ -226,6 +233,7 @@ fn parse_ports(text: &str, ports: &mut Vec<Port>) -> Result<(), String> {
         let prefix = &declaration[..name.start()];
         let found_direction = direction.find(prefix);
         let ptype = if let Some(found) = found_direction {
+            current_interface = None;
             current_direction = found.as_str().to_string();
             if !prefix[..found.start()].trim().is_empty() {
                 return Err(unsupported_port(declaration));
@@ -256,7 +264,14 @@ fn parse_ports(text: &str, ports: &mut Vec<Port>) -> Result<(), String> {
             } else {
                 return Err(unsupported_port(declaration));
             }
-        } else if let Some(interface) = interface_type(ptype) {
+        } else if let Some(interface) = interface_type(ptype).or_else(|| {
+            if ptype.trim().is_empty() {
+                current_interface.clone()
+            } else {
+                None
+            }
+        }) {
+            current_interface = Some(interface.clone());
             size = interface
                 .modport
                 .clone()
@@ -271,6 +286,7 @@ fn parse_ports(text: &str, ports: &mut Vec<Port>) -> Result<(), String> {
             });
             continue;
         } else if !ptype.trim().is_empty() {
+            current_interface = None;
             if current_direction.is_empty() {
                 return Err(unsupported_port(declaration));
             }
@@ -287,12 +303,13 @@ fn parse_ports(text: &str, ports: &mut Vec<Port>) -> Result<(), String> {
     Ok(())
 }
 
-/// 接口端口的方向来自 modport（master 驱动、slave 接收）；没有 modport 时沿用模块头继承的方向。
+/// 只对已知的 master/slave 名称保留既有生成约定；其他 modport 不猜测方向。
 fn interface_direction(interface: &InterfaceType, inherited: &str) -> String {
     match interface.modport.as_deref() {
         Some("master") => "input".to_string(),
         Some("slave") => "output".to_string(),
-        _ => inherited.to_string(),
+        Some(_) => String::new(),
+        None => inherited.to_string(),
     }
 }
 
@@ -914,6 +931,29 @@ mod release_tests {
         };
         assert!(error.contains("不能声明方向"), "{error}");
         assert!(error.contains("axis_if.slave s"), "{error}");
+    }
+
+    #[test]
+    fn interface_port_lists_keep_types_and_unknown_modports() {
+        let source = "module demo(axis_if.master m, n, input logic clk, my_if.sink bus, output logic ready); endmodule";
+        let info = parse_module_checked(source, &GadgetOptions::default()).unwrap();
+        assert_eq!(
+            info.ports.iter().map(|p| p.name.as_str()).collect::<Vec<_>>(),
+            ["m", "n", "clk", "bus", "ready"]
+        );
+        for port in &info.ports[..2] {
+            assert_eq!(port.direction, "input");
+            assert_eq!(port.size, "axis_if.master");
+            assert_eq!(port.interface.as_ref().unwrap().modport.as_deref(), Some("master"));
+        }
+        assert!(info.ports[2].interface.is_none());
+        assert_eq!(info.ports[2].direction, "input");
+        assert_eq!(info.ports[3].direction, "");
+        assert_eq!(info.ports[3].size, "my_if.sink");
+        assert_eq!(info.ports[3].interface.as_ref().unwrap().modport.as_deref(), Some("sink"));
+        assert!(info.ports[4].interface.is_none());
+        assert_eq!(info.ports[4].direction, "output");
+        assert!(parse_module_checked("module plain(my_type bus); endmodule", &GadgetOptions::default()).is_err());
     }
 
     #[test]
