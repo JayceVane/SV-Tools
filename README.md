@@ -122,7 +122,7 @@ npm ci
 npm ci --prefix src/native
 npm run build:native   # 需要 Rust 工具链；产物 .node 与 CLI 自动复制到 bin/
 npm test               # golden、幂等、词法保真、工具运行与 VCD 合同
-npm run package -- --target win32-x64 # 生成 Windows x64 VSIX
+node node_modules/@vscode/vsce/vsce package --target win32-x64 # 生成 Windows x64 VSIX
 ```
 
 没有 Rust 工具链时，从 GitHub Releases 下载对应 tag 的 `svtools.win32-x64-msvc.node` 放到仓库 bin/ 目录。
