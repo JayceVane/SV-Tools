@@ -14,6 +14,18 @@ node src/cli/main.js lint --workspace D:/project --file src/top.sv --top top
 
 `npm run cli -- <参数>` 也能调用。作为 Node 包链接后，入口名为 `svtools-agent`。从 4.2 起，Windows 独立格式化器的发布附件为 `svtools-format.exe`，批处理脚本升级时请更新可执行文件路径。
 
+### Windows 与 PowerShell 调用
+
+示例按 PowerShell 编写。stdout 是单份 JSON，直接管道解析，不要先重定向到文件再读：
+
+```powershell
+$run = node src/cli/main.js simulate --workspace . --file tb/tb_top.sv --top tb_top | ConvertFrom-Json
+if ($LASTEXITCODE -ne 0) { throw ($run.diagnostics[0].message) }
+$run.data.waveforms
+```
+
+含空格、比较符或宏的实参必须加引号（如 `--where "dut.q != 8'hA5"`、`--define WIDTH=8`）。PowerShell 会展开双引号里的 `$`，需要字面量时改用单引号或反引号转义。多次 `--source`/`--include`/`--define` 逐项给出，不能合并成一个逗号分隔的字符串。
+
 ## 工程上下文
 
 `--workspace` 默认是进程当前目录。CLI 从工作区发现 XPR 和 `.svtools/projects/*.json`，有多个候选时用 `--project` 指定目标。编辑器工程树的「选择工程」和「刷新」作用于编辑器。无工程时扫描工作区 HDL，排除 `.git`、`.svtools`、`.Xil`、依赖和构建目录。
@@ -62,9 +74,9 @@ node src/cli/main.js rtl testbench --workspace D:/project --file src/top.sv --ou
 node src/cli/main.js circuit trace --workspace D:/project --file src/top.sv --top top --signal mid --direction loads --depth 2
 ```
 
-`simulate` 依次编译、详细化并运行 testbench。`--engine iverilog` 使用 Icarus（注入其 Cygwin 运行环境），`--engine xsim` 使用 xvlog/xelab/xsim。`--source` 补充源文件，`--include`/`--define`/`--standard` 覆盖上下文。返回编译/详细化/运行日志、波形路径（VCD/FST 或 xsim 产物）和 `workDir`；编译、详细化、运行失败分别返回 `SIM_COMPILE_FAILED`、`SIM_ELABORATE_FAILED`、`SIM_FAILED`。
+`simulate` 依次编译、详细化并运行 testbench。`--engine iverilog` 使用 Icarus（注入其 Cygwin 运行环境），`--engine xsim` 使用 xvlog/xelab/xsim。`--source` 补充源文件，`--include`/`--define`/`--standard` 覆盖上下文。返回编译/详细化/运行日志、波形路径（VCD/FST 或 xsim 产物）和 `workDir`；编译、详细化、运行失败分别返回 `SIM_COMPILE_FAILED`、`SIM_ELABORATE_FAILED`、`SIM_FAILED`。成败按各阶段进程退出码与超时判定，不扫描日志中的 `ERROR` 关键字；需要断言失败即停止并判失败时，在 testbench 里使用 `$fatal`（`$error` 只记录信息）。
 
-`elaborate` 只做 xvlog + xelab 的静态详细化，没有快速/完整之分：编辑器里的「顶层详细化」与「详细化」在 CLI 是同一条命令。`rtl` 复用扩展的原生生成器（需要 `bin/svtools.<platform>.node`），默认不修改源码，只有 `--out` 才写文件。`circuit trace` 用静态 RTL 网表追踪顶层模块内信号的 drivers/loads，输出 `nets/cells/selections/boundaries`；子模块内部信号需要层次路径，当前只解析顶层模块。
+`elaborate` 只做 xvlog + xelab 的静态详细化，没有快速/完整之分：编辑器里的「顶层详细化」与「详细化」在 CLI 是同一条命令。`rtl` 复用扩展的原生生成器（需要 `bin/svtools.<platform>.node`），默认不修改源码，只有 `--out` 才写文件。`rtl instantiate|testbench` 对接口端口（`axis_if.master m`、`axis_if.slave s`）按 modport 和实例实参展开成员，实例模板保留接口类型与 modport 注释，测试台为接口端口写“实例化接口后连接”的 TODO 而不声明非法的 `logic axis_if.*`；方向由 modport 决定，`input axis_if.slave s` 是不合法声明（Vivado 报 `VRFC 10-8369`），未知 modport 不猜方向。数组、用户类型或类型参数无法忠实表示时返回 `GENERATE_FAILED` 或明确报错，不静默省略端口；原生模块缺失返回 `NATIVE_ENGINE_UNAVAILABLE`。`circuit trace` 用静态 RTL 网表追踪顶层模块内信号的 drivers/loads，输出 `nets/cells/selections/boundaries`；子模块内部信号需要层次路径，当前只解析顶层模块，解析失败返回 `CIRCUIT_PARSE_FAILED`，信号不存在返回 `SIGNAL_NOT_FOUND`。
 
 ## 后台任务
 
@@ -119,6 +131,8 @@ node src/cli/main.js task cancel <task-id> --workspace D:/project
 | `AMBIGUOUS_PROJECT`、`AMBIGUOUS_FILESET`、`AMBIGUOUS_SOURCESET`、`AMBIGUOUS_TOP` | 存在多个合法上下文 | 用返回的 `candidates` 显式指定；不要借用其他工程或编辑器的选择 |
 | `FILE_NOT_IN_CONTEXT`、`SOURCE_NOT_FOUND` | 目标文件不属于所选工程/文件集，或源文件不存在 | 先确认 `project`/`fileset` 与路径，再重试 |
 | `TOOL_NOT_FOUND`、`TOOL_UNAVAILABLE`、`VIVADO_NOT_FOUND` | 依赖缺失或无法启动 | 未执行，不是失败结论；安装或指定路径后重跑 |
+| `NOTE_NOT_FOUND`、`NOTE_BUSY`、`NOTE_CONFLICT` | 笔记不存在、被占用或版本冲突 | 用 `note get` 重读后按 etag/revision 重试；不要覆盖他人修改 |
+| `EXPORT_EXISTS`、`PDF_FAILED` | 笔记导出目标已存在，或 PDF 渲染失败 | 换输出路径或先核验目标；PDF 失败保留 HTML 结果并检查浏览器 |
 | `CONTEXT_CHANGED` | 源码/配置在本轮期间变化，结果失效 | 重新运行；旧结果不得作为当前证据 |
 | `FORMAT_INVARIANT`、`UNSAFE_PATH`、`SOURCE_CHANGED` | 写入被安全规则拒绝 | 不要绕过或手工拼接写入 |
 | `RESOURCE_BUSY`、`WORKER_START_TIMEOUT` | 资源被占用或后台启动超时 | 稍后重试；先检查是否有未清理的并发任务 |
@@ -128,4 +142,12 @@ node src/cli/main.js task cancel <task-id> --workspace D:/project
 | `TASK_NOT_FOUND`、`INVALID_TASK_ID`、`LOG_NOT_FOUND` | 任务或日志序号不存在 | 检查 UUID 与 `--log-index` |
 | `LOG_NOT_READY`、`ARTIFACT_EXPIRED` | 日志尚未生成或已被清理 | 先查 `task status`；历史日志不可恢复 |
 | `FILE_EXISTS` | 目标产物已存在且未加 `--force`（如布局导出） | 确认是否要覆盖；不要删除已有产物后重跑 |
+| `SIM_COMPILE_FAILED`、`SIM_ELABORATE_FAILED`、`SIM_FAILED` | 编译、详细化或运行失败（含超时） | 看对应阶段日志；不要用仿真日志代替编译结论，也不要只看最后一步 |
+| `GENERATE_FAILED`、`NATIVE_ENGINE_UNAVAILABLE` | 模块例化/测试台生成失败，或原生模块不可用 | 确认端口可解析并检查 `bin/svtools.<platform>.node`；不要手工绕开生成规则 |
+| `CIRCUIT_PARSE_FAILED`、`SIGNAL_NOT_FOUND` | 电路静态解析失败，或追踪信号不存在/歧义 | 核对顶层、层次路径与源码可解析性 |
+| `FILE_REQUIRED` | 缺少命令必需的 `--file`/`--out` 等输入 | 补齐输入后重跑 |
+| `TOOL_CANCELLED`、`TOOL_TIMEOUT` | 操作被取消或工具超时 | 取消不算通过；超时先查任务状态与日志 |
+| `INVALID_RECORD` | 本地任务或状态记录损坏 | 不要猜测结果；归档后重建记录 |
+| `FILESET_NOT_FOUND` | 指定的文件集不存在 | 用 `project inspect` 返回的文件集名重试 |
+| `YOSYS_NOT_FOUND`、`UNSUPPORTED_PLATFORM`、`ENOENT` | 内置工具缺失、平台不支持或工具路径无效 | 未执行，不是通过；安装或修正路径，必要时更换平台 |
 | `SERVICE_FAILED` | 未分类失败 | 读 `diagnostics` 与对应日志产物 |

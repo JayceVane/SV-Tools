@@ -1,5 +1,19 @@
 # 波形 CLI 参考
 
+- [wave signals](#wave-signals)
+- [wave values](#wave-values)
+- [wave changes](#wave-changes)
+- [wave edges](#wave-edges)
+- [wave sample](#wave-sample)
+- [wave diff](#wave-diff)
+- [wave export 图像](#wave-export-图像)
+- [wave stats](#wave-stats)
+- [wave timeline](#wave-timeline)
+- [wave export CSV](#wave-export-csv)
+- [wave export layout](#wave-export-layout)
+- [ΔCycle 诊断](#同一时间戳的δcycle-诊断)
+- [错误码与判定](#错误码与判定)
+
 ```powershell
 node src/cli/main.js wave signals --workspace D:/project --file sim/wave.vcd --query fifo --role output
 node src/cli/main.js wave values --workspace D:/project --file sim/wave.vcd --signals tb.dut.q,tb.d --at 1250ns
@@ -15,17 +29,51 @@ node src/cli/main.js wave export --workspace D:/project --file sim/wave.vcd --si
 
 时间输入接受裸整数 ticks 或带 `s/ms/us/ns/ps/fs` 单位的物理时间（物理单位要求 VCD 声明 timescale）；输出中的时刻一律为整数 tick 字符串（`t`、`from`、`to`、`next`），并列 `timescale` 与人类可读换算，浮点 JSON 不承载时标精度。信号名解析优先完整层级路径，其次唯一短名/后缀（同一 net 的 alias 共享 id，不算歧义），未命中或多个 id 歧义返回 `SIGNAL_NOT_FOUND` 并附 `candidates`。
 
-- `wave signals`：信号清单（路径/短名/位宽/类型/变更计数），`--query` 子串、`--scope` 层级前缀、`--min-width/--max-width` 过滤；`--role input|output|inout|internal` 用工作区 RTL 做方向匹配（唯一层级匹配才标注，其余 unknown，附 `sourceRoleNote`）。
-- `wave values --at`：时间点左闭取值，输出原始位串（`bits`，保留 X/Z）、位宽与解码值（≤64 位整数给 `value` 十六进制；整数类且宽度 2..=64、无 X/Z 时另给 `signed` 补码十进制）。
-- `wave changes`：窗口内全保真跳变枚举（`--from/--to` 含起点，`(from,to]` 之外的完整窗口语义见 `next`），每信号 `limit`（≤10000）+ `total` + `next` 游标（下一页直接作 `--from`）。
-- `wave edges`：`--kind any|rise|fall|x|z` 沿/未知态搜索；rise/fall 对向量信号需 `--bit`（LSB 起 0）位级投影，X 之后回到 1 不构成 rise；`--limit` 为命中数上限，超出时 `next` 续查。
-- `wave sample`：按 `--clock` 的 `--clock-edge rise|fall|both` 沿采样多信号（时钟必须 1 位标量，X/Z 不构成沿）；`--where` 可重复且为 AND，条件为 `信号 op 字面量|信号`，op ∈ `==`/`!=`/`contains-x`/`contains-z`，字面量支持 `0b/0x/十进制/8'hA5`，右值唯一命中信号名时做信号对信号比较（首个数据不一致定位）；返回 `scannedEdges`/`matched`/`next`。
-- `wave diff --against`：两份 VCD 同名信号（键为路径+向量 range）双指针对齐比较，默认全部交集或 `--signals` 子集；返回 `firstDiff`（首个差异时刻与双方值）、差异区间计数、`differingSignals` 与前 `--limit` 条差异；窗口事件总量超 200 万返回 `truncated=true`。
-- `wave export`：时间窗波形图（document 黑白风格，无编辑器宿主；与插件导出共用同一渲染器）；`--at/--at-b` 画 A/B 游标（默认导出窗口首尾），`--format svg|png`（PNG 为 2x 内置 resvg 栅格化），`--out` 与 design render 同一目录安全模型；产物为 `artifacts[]`（SVG 必产，PNG 可选）。
-- `wave stats`：多信号窗口统计（形态参考 pywellen `signal_get_statistics`）——每信号 `events`（折叠后事件数，与 changes 同口径）、`transitions`（终值实际跳变数，同值冗余不计）、`firstChange/lastChange`、`hasX/hasZ`、`windowRecords`；预算与分页同 glitches。`from=0` 时窗口首组的初值不算跳变。用于错误窗口分诊"谁最活跃、谁进入未知态"。
-- `wave timeline`：多信号合并时间线（形态参考 pywellen `debug_build_timeline`）——只含终值跳变，按时间戳归组（同刻多信号变化同组返回，组内按路径排序），每条变化带 `before`（窗口首事件取窗口前一时刻终值，`from=0` 无前值为 null）；`--limit` 为返回组数上限（1..2000，默认 1000），`next` 是首个未返回组时刻、直接作下一页闭区间 `--from`，整查询预算统一截断保证不重不漏。
-- `wave export --format csv`：数据矩阵导出（形态参考 pywellen `export_to_csv`）——行=窗口内任一信号终值跳变时刻，列=各信号该时刻终值位串（含 X/Z，证据口径；`from=0` 时首行前基线为空单元格）；行预算 10 万，超出 `truncated=true`；忽略游标参数，`--out` 与图像导出同一目录安全模型，产物计入 `artifacts[]`（kind `data`，含 sha256 与行数）。
-- `wave export --format layout`：把 `--signals` 的声明身份（路径/范围/位宽）、`--from/--to` 时间窗与 A/B 游标写成 v1 `.svwave.json` 布局。省略 `--out` 时默认写波形同目录、以波形名命名（VCD/FST 去扩展名 + `.svwave.json`），波形本身须在工作区内，否则报 `INVALID_ARGUMENT`；查看器打开同名波形时自动套用，**至少一条声明可匹配才应用**，0 命中（同名巧合或声明已变化）静默保留默认视图，自动套用优先于上次会话的选择与游标。实际文件位于波形同目录且同名时，`data.viewer` 提示自动套用。用 `--out` 改目录或用 `--title` 改名时，可在查看器用「加载布局」手动打开。`--title` 作文件名；同名文件已存在返回 `FILE_EXISTS`，加 `--force` 覆盖（覆盖前同样拒绝链接/别名目标）；产物计入 `artifacts[]`（kind `layout`，含 sha256 与 tracks 数）。声明重复导致无法唯一匹配的条目仍记为未匹配，不猜测。
+## 查询命令
+
+### wave signals
+
+`wave signals`：信号清单（路径/短名/位宽/类型/变更计数），`--query` 子串、`--scope` 层级前缀、`--min-width/--max-width` 过滤；`--role input|output|inout|internal` 用工作区 RTL 做方向匹配（唯一层级匹配才标注，其余 unknown，附 `sourceRoleNote`）。
+
+### wave values
+
+`wave values --at`：时间点左闭取值，输出原始位串（`bits`，保留 X/Z）、位宽与解码值（≤64 位整数给 `value` 十六进制；整数类且宽度 2..=64、无 X/Z 时另给 `signed` 补码十进制）。
+
+### wave changes
+
+`wave changes`：窗口内全保真跳变枚举（`--from/--to` 含起点，`(from,to]` 之外的完整窗口语义见 `next`），每信号 `limit`（≤10000）+ `total` + `next` 游标（下一页直接作 `--from`）。
+
+### wave edges
+
+`wave edges`：`--kind any|rise|fall|x|z` 沿/未知态搜索；rise/fall 对向量信号需 `--bit`（LSB 起 0）位级投影，X 之后回到 1 不构成 rise；`--limit` 为命中数上限，超出时 `next` 续查。
+
+### wave sample
+
+`wave sample`：按 `--clock` 的 `--clock-edge rise|fall|both` 沿采样多信号（时钟必须 1 位标量，X/Z 不构成沿）；`--where` 可重复且为 AND，条件为 `信号 op 字面量|信号`，op ∈ `==`/`!=`/`contains-x`/`contains-z`，字面量支持 `0b/0x/十进制/8'hA5`，右值唯一命中信号名时做信号对信号比较（首个数据不一致定位）；返回 `scannedEdges`/`matched`/`next`。
+
+### wave diff
+
+`wave diff --against`：两份 VCD 同名信号（键为路径+向量 range）双指针对齐比较，默认全部交集或 `--signals` 子集；返回 `firstDiff`（首个差异时刻与双方值）、差异区间计数、`differingSignals` 与前 `--limit` 条差异；窗口事件总量超 200 万返回 `truncated=true`。
+
+### wave export 图像
+
+`wave export`：时间窗波形图（document 黑白风格，无编辑器宿主；与插件导出共用同一渲染器）；`--at` 指定 A 游标（缺省为导出窗口起点），`--at-b` 需显式给出另一个时刻；两者都提供才画 A/B 两条游标，`--format svg|png`（PNG 为 2x 内置 resvg 栅格化），`--out` 与 design render 同一目录安全模型；产物为 `artifacts[]`（SVG 必产，PNG 可选）。
+
+### wave stats
+
+`wave stats`：多信号窗口统计（形态参考 pywellen `signal_get_statistics`）——每信号 `events`（折叠后事件数，与 changes 同口径）、`transitions`（终值实际跳变数，同值冗余不计）、`firstChange/lastChange`、`hasX/hasZ`、`windowRecords`；预算与分页同 glitches。`from=0` 时窗口首组的初值不算跳变。用于错误窗口分诊"谁最活跃、谁进入未知态"。
+
+### wave timeline
+
+`wave timeline`：多信号合并时间线（形态参考 pywellen `debug_build_timeline`）——只含终值跳变，按时间戳归组（同刻多信号变化同组返回，组内按路径排序），每条变化带 `before`（窗口首事件取窗口前一时刻终值，`from=0` 无前值为 null）；`--limit` 为返回组数上限（1..2000，默认 1000），`next` 是首个未返回组时刻、直接作下一页闭区间 `--from`，整查询预算统一截断保证不重不漏。
+
+### wave export CSV
+
+`wave export --format csv`：数据矩阵导出（形态参考 pywellen `export_to_csv`）——行=窗口内任一信号终值跳变时刻，列=各信号该时刻终值位串（含 X/Z，证据口径；`from=0` 时首行前基线为空单元格）；行预算 10 万，超出 `truncated=true`；忽略游标参数，`--out` 与图像导出同一目录安全模型，产物计入 `artifacts[]`（kind `data`，含 sha256 与行数）。
+
+### wave export layout
+
+`wave export --format layout`：把 `--signals` 的声明身份（路径/范围/位宽）、`--from/--to` 时间窗与 A/B 游标写成 v1 `.svwave.json` 布局。省略 `--out` 时默认写波形同目录、以波形名命名（VCD/FST 去扩展名 + `.svwave.json`），波形本身须在工作区内，否则报 `INVALID_ARGUMENT`；查看器打开同名波形时自动套用，**至少一条声明可匹配才应用**，0 命中（同名巧合或声明已变化）静默保留默认视图，自动套用优先于上次会话的选择与游标。实际文件位于波形同目录且同名时，`data.viewer` 提示自动套用。用 `--out` 改目录或用 `--title` 改名时，可在查看器用「加载布局」手动打开。`--title` 作文件名；同名文件已存在返回 `FILE_EXISTS`，加 `--force` 覆盖（覆盖前同样拒绝链接/别名目标）；产物计入 `artifacts[]`（kind `layout`，含 sha256 与 tracks 数）。声明重复导致无法唯一匹配的条目仍记为未匹配，不猜测。
 
 波形查询返回原始位值与解码值，不改变或推断波形内容；密集区在 `changes` 中不降采样（与查看器像素窗口的 `dense` 标记不同）。失败日志解析取窗尚未实现，`--at` 时刻由调用者从仿真日志/断言提供。
 
@@ -54,3 +102,7 @@ node src/cli/main.js wave glitches --workspace D:/project --file sim/wave.vcd --
 |---|---|---|
 | `SIGNAL_NOT_FOUND` | wave 信号名未命中或匹配多个信号 | 用 `data.candidates` 的完整层级路径重试；alias 共享 id 不算歧义 |
 | `VCD_PARSE`、`WAVE_FORMAT_UNSUPPORTED` | VCD 语法/编码损坏，或波形格式不受支持 | 修复重新仿真，或改用 VCD/FST；不得截断后继续 |
+| `SOURCE_CHANGED`、`SOURCE_LIMIT` | 查询期间波形文件变化，或文件超过 2048 MiB | 重新读取或缩小文件；旧结果不得引用 |
+| `VCD_BUSY`、`VCD_NOT_READY` | 波形仍被写入或尚未就绪 | 等仿真结束并关闭写入方后重试，不截断文件 |
+| `VCD_RESOURCE_LIMIT`、`MEMORY_CONFLICT`、`MEMORY_INDEX` | 解析预算或内存索引失败 | 缩小窗口/信号集后重试；不要当作无毛刺证据 |
+| `FILE_EXISTS` | 布局或导出目标已存在且未加 `--force` | 确认是否覆盖；不要删除已有产物后重跑 |

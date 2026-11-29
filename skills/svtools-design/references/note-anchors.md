@@ -44,3 +44,14 @@ svtools-agent.cmd note export --workspace <工作区> --topic <主题> --format 
 ## 架构报告
 
 模块章正文通过 `svtools.architecture.json` 的 `designDocs` 按模块类型名绑定。需要在报告中包含某篇 Note 时，可显式引用该 Note 的 Markdown 文件，文件须位于伪 SV 工作区内。源码注释或侧车锚点由编辑器使用，架构导出按 `designDocs` 取章内正文。见[报告展示配置](architecture.md#报告展示配置)。
+
+## 错误码与判定
+
+| code | 含义 | Agent 应做 |
+|---|---|---|
+| `NOTE_NOT_FOUND` | 笔记 ID 不存在 | 用 `note list/search` 重新取 ID |
+| `NOTE_BUSY`、`NOTE_CONFLICT` | 笔记正被编辑，或 `etag` 已过期 | 用 `note get` 重读最新 `etag` 后重试，不覆盖他人修改 |
+| `EXPORT_EXISTS` | 导出目录已存在 | 换一个不存在的输出目录，或先确认是否要覆盖 |
+| `PDF_FAILED` | PDF 渲染失败 | 保留 HTML 导出并检查浏览器路径；不得声称 PDF 已生成 |
+| `EVIDENCE_STALE` | 定版导出时侧车锚点未定位或证据过期 | 先 `note check/reanchor` 并复核证据，再重新导出 |
+| `SOURCE_LIMIT`、`INVALID_ARGUMENT` | 导出正文超出预算，或参数/路径非法 | 缩小范围或修正参数；不要截断后冒充完整导出 |

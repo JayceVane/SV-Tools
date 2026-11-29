@@ -56,7 +56,7 @@ const help=`SV Tools headless CLI (API 1)
   design export --workspace <virtual-sv-dir> --top <module> [--format html|pdf] [--out <file>] [--browser <exe>]
   design render --top <module> [--format svg] [--style document|presentation] [--out <dir>] [--title <t>]
                 [--detail interfaces|signals] [--boundary-layout auto|ends] [--fold-ports] [--bundle-name <prefix=display>] (repeatable)
-  design check --top <module>
+  design check --top <module> [--engine struct|yosys]
   design diff --top <module> --baseline <save-name|snapshot-file>
   design report --top <module> [--out <dir>] [--style document|presentation] [--title <t>] [--boundary-layout auto|ends] (SVG+PNG+json+md bundle)
   note add [--note <id>] [--body <markdown>] [--topic <name>] [--file <hdl> --offset <utf16> --end <utf16>|--symbol]

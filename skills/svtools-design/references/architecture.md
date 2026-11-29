@@ -58,7 +58,7 @@ node <svtools-root>/src/cli/main.js design export --workspace <architecture-work
 node <svtools-root>/src/cli/main.js design export --workspace <architecture-workspace> --top architecture_top --format pdf --out architecture.pdf
 ```
 
-导出前逐层检查模块端口和实例连接，确认成组接口已通过 `interface.modport` 声明并连接，遗漏的回到伪 SV 补齐。导出 HTML 后从顶层进入子系统，点开关键接口束核对端点、成员位宽和正反向信号，并核对例外说明与来源映射。检查 `chapterCount`、`interfaceCount`、`diagnostics` 和 `limitations`，沿用已核对的模型导出 PDF。发布时交付伪 SV 和 HTML／PDF，事后报告同时交付来源映射。
+导出前逐层检查模块端口和实例连接，确认成组接口已通过 `interface.modport` 声明并连接，遗漏的回到伪 SV 补齐。导出 HTML 后从顶层进入子系统，点开关键接口束核对端点、成员位宽和正反向信号，并核对例外说明与来源映射。检查 `chapterCount`、`interfaceCount`、`diagnostics` 和 `limitations`，沿用已核对的模型导出 PDF。`design check` 回执的 `status`/`errorCount` 决定结构是否可交付：有 error 时导出仍会成功，但文档结论应标为结构未通过，不能只凭生成成功就宣称接口合格。发布时交付伪 SV 和 HTML／PDF，事后报告同时交付来源映射。
 
 ## 结构投影和骨架工具
 

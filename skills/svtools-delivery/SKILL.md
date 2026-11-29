@@ -17,13 +17,7 @@ description: RTL 设计/验证交付规范：设计与验证职责分离、需�
 
 ## 最小交付物
 
-| 产物 | 必需内容 |
-| --- | --- |
-| `requirements.md` | 需求 ID、可观察行为、边界、假设、验收条件 |
-| `design.md` | 接口、参数、时钟复位、数据通路、控制、延迟、取舍和已知限制。复杂结构附独立的分层伪 SV 和 `design export` 文档，可用 `svtools.architecture.json` 的 `designDocs` 绑定到对应模块章节，按 `svtools-design` 核对。 |
-| `verification_plan.md` | 需求→用例→独立期望→检查方法；种子/参数矩阵；需检查的时钟、复位、valid/ready、使能和标志信号及窗口 |
-| `verification_report.md` | 每项判定、实际运行命令、版本、日志、失败复现/修复复验、**ΔCycle 排查**、未验证项与最终结论 |
-| `verification-evidence.json` | 源码、TB/参考模型/约束及波形身份；工具版本、top、参数、种子、命令/退出状态、产物路径和 SHA-256；需求/用例/检查结果索引 |
+默认五份：`requirements.md`、`design.md`、`verification_plan.md`、`verification_report.md`、`verification-evidence.json`。各文件的必填字段、判定口径、目录约定和“已有等价文件时补充”的规则以[交付细则](references/delivery.md#最小交付物)为准；本页不再复述字段表，避免两处漂移。
 
 原始产物可放 `.svtools/verification/<module>/<run-id>/`。已有等价文件时补充，不另建重复体系。判定使用 `passed/failed/blocked/not_run/not_applicable`（后者须有适用性依据）；必需检查有失败、未执行、受阻、来源不明或未处置命中时交付为未完成并给出下一步。
 
@@ -33,4 +27,4 @@ description: RTL 设计/验证交付规范：设计与验证职责分离、需�
 
 ## M5 联合验收
 
-先在一个简单同步模块验证交付链，再用参数化 FIFO/多时钟设计验证复位、握手和瞬态处置，最后进入真实 Vivado 工程与插件/CLI 对照。通过条件是需求、独立检查、运行身份、图表和报告互相可追溯，且注入缺陷能被发现、修复后能按原规则复验。MCP 和自动多 Agent 编排不作为这套流程的前提。完整分批计划见 [references/delivery.md](references/delivery.md)。
+分批步骤与通过条件见[交付细则的 M5 节](references/delivery.md#m5-联合验收)：简单同步模块 → 参数化 FIFO/多时钟 → 真实 Vivado 工程对照，要求注入缺陷被发现、修复后按原规则复验。MCP 和自动多 Agent 编排不是前提。

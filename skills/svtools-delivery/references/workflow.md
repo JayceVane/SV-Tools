@@ -52,13 +52,13 @@ svtools-agent design plan --workspace <rtl-root> --spec spec.json
 svtools-agent design tasks --workspace <rtl-root>
 ```
 
-生成 `svtools.design.json` 和同名 Markdown 架构报告，默认拒绝覆盖。两份纳入 RTL 工程版本管理。计划变更后运行 `design plan-report --workspace <rtl-root> --force` 更新同名报告；运行状态独立放 `.svtools/agent/design-workflow/`。非默认计划用 `--plan <relative.json>`；插件用 `svtools.design.planFile` 相对所选工程根目录查找。 计划和交接命令管理协作记录。仿真、Yosys 与 Vivado 验证由对应命令单独触发。
+生成 `svtools.design.json` 和同名 Markdown 架构报告，默认拒绝覆盖。两份纳入 RTL 工程版本管理。计划变更时直接编辑 `svtools.design.json`（`design plan` 不覆盖既有文件），再运行 `design plan-report --workspace <rtl-root> --force` 重生成同名报告；运行状态独立放 `.svtools/agent/design-workflow/`。非默认计划用 `--plan <relative.json>`；插件用 `svtools.design.planFile` 相对所选工程根目录查找。 计划和交接命令管理协作记录。仿真、Yosys 与 Vivado 验证由对应命令单独触发。
 
 已有 `design scaffold` 规格可附加 `workflow` 对象（id/title/overview/clocks/resets/requirements/modules）。`workflow.modules` 按 `name` 关联骨架模块，补职责、需求、检查、deltaSignals 等。骨架默认共享 `rtl/<top>.sv`，并发编辑会串行。按模块分开源码后更新清单。生成器使用 packed struct 端口。分层架构文档的伪 SV、接口契约和来源映射按 `svtools-design` 准备。
 
 ### 架构版本交接
 
-1. 在独立架构工作区执行 `design check --engine struct` 和 `design export --format html`，固定经审阅的导出回执。对照 `data.revision`、`data.sourceFiles`、`artifacts[].sha256` 与实际源文件和文档。留存仍待确认的约束及其负责人。
+1. 在独立架构工作区执行 `design check --engine struct` 和 `design export --format html`，固定经审阅的导出回执。check 回执核对 `status`/`errorCount`、`archSha256`、`contextRevision` 与 `checks`；export 回执核对 `revision`、`sourceFiles` 与 `artifacts[].sha256`，并与实际源文件和文档对照。留存仍待确认的约束及其负责人。
 2. 需要实现桩时，在架构工作区执行 `design lower --file <模型文件>`，从 `data.files` 取生成文件。将所需桩及接口定义纳入 RTL 工作区，在 `design.md` 对照架构模块和 RTL 模块、实例及端口，核对成员方向、位宽、参数、时钟域、复位和需求 ID。按目标工程的文件集编译实际 RTL。
 3. 在 RTL 工作区保存每个模块的绑定记录，例如 `contracts/transform.architecture.json`。记录架构工作区或仓库版本、架构顶层与模块、导出回执的 `revision` 和源文件指纹、架构文档路径及 SHA-256、RTL 模块 ID 与源文件、接口版本及需求 ID。将该记录加入该模块的 `sources`，与计划、RTL 和设计说明一起维护。设计提交后核对 `candidateInputs` 包含它。绑定记录是候选输入，仿真命令中的 `--source` 只传 HDL。
 4. 架构重新导出后，由主 Agent 对照上一版绑定，确定受影响的模块。先更新绑定记录和计划里的接口、需求、依赖、源码清单及适用的 `interfaceVersion`，再确认 `design tasks` 已撤销旧候选的当前性，随后重新领取、实现或核对、提交并复验。独立工作区的变化要先同步到 RTL 根目录，才能进入本地当前性检查。只涉及验证输入的变化且设计候选仍有效时，可重新领取验证任务并复验。
@@ -144,3 +144,16 @@ if ($LASTEXITCODE -ne 0) { throw ($deltaJson -join "`n") }
 已登记的 RTL 源码、计划接口契约、架构绑定或设计说明变化会使设计候选过期。验证输入、日志、报告或波形变化会使验证过期。依赖候选改变会连带撤销下游当前性。历史阶段继续保留，核验通过计数只统计当前证据。触碰产物元数据也可能要求复验。
 
 这是 **local-artifact-validation**：检查本地声明、哈希、需求用例索引与当前文件的一致性，不认证谁实际执行过工具，不验证参考模型正确性，不证明功能完整。`functionalProof=false`，波形 `recordingCompleteness=unknown`。主 Agent 仍须审查原始日志与实际行为；actor 名不同也不证明独立执行。当前记录限定同一工作区路径，尚不汇总不同 worktree 的任务；跨树结果先集成到该工作区再生成候选和证据。
+
+## 错误码与判定
+
+计划、任务与证据状态失败时，以 `diagnostics[0].code` 分支，不用 message 文本判断。
+
+| code | 含义 | Agent 应做 |
+|---|---|---|
+| `PLAN_EXISTS`、`PLAN_NOT_FOUND` | 计划文件已存在（默认不覆盖），或找不到计划 | 计划已存在时编辑现有 JSON 后用 `plan-report --force` 重生成报告，不删除旧文件 |
+| `TASK_BLOCKED`、`TASK_CLAIMED` | 依赖未满足，或模块已被其他 actor 领取 | 先满足依赖或换模块；不要重复领取 |
+| `CLAIM_INVALID`、`STATE_CONFLICT`、`STATE_BUSY` | claim token、revision 或并发状态不匹配 | 重新读取 `design tasks` 的最新 revision 后重试，不重放旧请求 |
+| `EVIDENCE_INVALID`、`EVIDENCE_STALE` | 证据格式无效，或已与当前候选/输入不一致 | 重新运行并绑定当前候选；旧证据不得复用 |
+| `REVIEW_CHANGED`、`RECORD_CHANGED` | 复核记录或状态记录在读取后变化 | 重读记录再决定，不用缓存副本 |
+| `INVALID_PATH`、`INVALID_RECORD` | 计划/记录路径越界或本地记录损坏 | 修正为工作区相对路径；损坏记录归档重建 |

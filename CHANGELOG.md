@@ -9,6 +9,7 @@ All notable changes to the SystemVerilog VSCode Extension will be documented in 
 - 改进架构图、接口详情、时钟复位视图及 Vivado 工程概览与资产操作。
 - 模块例化与测试台生成保留接口端口；未知 modport 不猜测方向，同一接口声明的多个端口逐一连接。修复模块头混合普通端口和接口端口时的逗号对齐，并加入 Golden。
 - Windows x64 的自动回归、真实工具和扩展宿主验证作为发布门槛。开发者对照与盲审移至 4.4。
+- 技能文档补齐编译/仿真、模块例化与测试台生成、电路追踪的路由与错误码，校正 `design check` 字段与波形游标说明；文档契约测试扩展到链接锚点、命令能力表与 frontmatter。自用技能改为公开树同步加私有增量，并提供漂移护栏。
 
 ## [4.2.1] - 2026-11-17
 

@@ -42,4 +42,15 @@
 - `project move --source <file> --to <fileset> [--from <from-fileset>]`：在文件集之间移动，先添加并验证目标，再移除源引用；
 - `project set-constraint-target --source <xdc> [--target-fileset constrs_1]`：设置约束文件的 `TARGET_CONSTRS_FILE`，只接受 `.xdc`。
 
-三者返回的 `context` 是写操作完成后的重新解析结果，可直接作为后续命令的版本依据。
+这些写操作返回的 `context` 是写操作完成后的重新解析结果，可直接作为后续命令的版本依据。
+
+## 错误码与判定
+
+| code | 含义 | Agent 应做 |
+|---|---|---|
+| `ASSET_NOT_FOUND` | IP/BD 资产不存在或已移动 | 重新运行 `vivado ip catalog`/`vivado bd list` 后按实际文件重试 |
+| `PROJECT_NOT_FOUND`、`VIVADO_PROJECT_REQUIRED` | 未找到或未指定 XPR | 用 `--project` 锁定目标工程 |
+| `VIVADO_EXEC_FAILED`、`VIVADO_SCRIPT_FAILED` | Vivado 进程或 Tcl 脚本失败 | 读日志定位阶段；不得当作资产已更新 |
+| `VIVADO_NO_RESULT`、`VIVADO_RESULT_INVALID` | 资产状态未输出或不可解析 | 重新读取资产状态，不沿用旧 `stamp` |
+| `SOURCE_NOT_FOUND` | 要加入工程的源文件不存在 | 核对路径后重试 |
+| `INVALID_ARGUMENT` | spec、stamp、文件集等输入非法 | 按诊断修正输入；不要绕过 `--expect` 校验 |

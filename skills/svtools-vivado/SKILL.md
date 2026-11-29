@@ -22,6 +22,6 @@ description: 使用 SV Tools CLI 管理 Vivado 工程、综合与实现运行、
 - `stale=null`：没有该 run 的记录，不能当作新鲜。
 - `drc` 只有 `checked=1` 的结果才代表本次检查。
 - `power` 引用总功耗、动态/静态功耗和置信度。组件的 `below` 表示检测阈值，引用为小于该值。
-- `vivado run` 状态含 ERROR 时返回 `VIVADO_RUN_FAILED`；XSim 的运行错误与断言失败同样使任务失败，`ERROR` 关键字匹配大小写无关（`Error:` 也算），判定依据任务状态而非进程退出码。
+- `vivado run` 的状态文本含 `ERROR`/`Failed`/`Aborted`（大小写无关，`Error:` 也算）时返回 `VIVADO_RUN_FAILED`；XSim 仿真 run 的断言失败通过该 run 状态体现。这是 `vivado run` 的判定口径：CLI `simulate --engine xsim` 只按进程退出码判定，两者不要混用。
 
 交付报告引用 Vivado 结论时逐轴说明；与 `svtools-delivery` 的证据身份约定（源码/TB/约束哈希、命令与运行产物）配合使用。

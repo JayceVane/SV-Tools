@@ -44,3 +44,8 @@ Agent 不得把 `execution.success` 当作 `inputs.complete`，也不得把任�
 | `VIVADO_RUN_FAILED` | run 状态为 ERROR/Failed/Aborted | 读日志定位失败阶段；不得当作完成 |
 | `SNAPSHOT_UNSUPPORTED`、`VIVADO_CONTEXT_MISMATCH` | 工程存在尚不能隔离的依赖，或所选源文件集与run不符 | 按返回的文件/属性修正输入；不回退到未绑定的实时源码运行 |
 | `ARTIFACT_INVALID` | 检查点已变化、越界或不可信 | 重新构建，不使用原来的输入绑定 |
+| `ARTIFACT_EXPIRED` | 日志或产物已被清理 | 重新运行；历史产物不可恢复 |
+| `VIVADO_PROJECT_REQUIRED`、`PROJECT_NOT_FOUND` | 未指定或找不到工程 | 用 `--project` 指定 XPR；不要猜另一个工程 |
+| `VIVADO_RUN_NOT_FOUND` | `--run` 指定的运行不存在 | 用 `vivado overview` 返回的实际 run 名 |
+| `TOOL_CANCELLED`、`TOOL_TIMEOUT` | 运行被取消或超时 | 取消不算通过；超时先查任务状态与日志 |
+| `INVALID_RECORD` | 本地运行/绑定记录损坏 | 不要猜测结果；归档后重建记录 |
