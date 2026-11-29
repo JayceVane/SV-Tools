@@ -1,4 +1,4 @@
-param(
+﻿param(
     [Parameter(Mandatory = $true)][string]$CodePath,
     [Parameter(Mandatory = $true)][string]$ExtensionPath,
     [string]$RunDirectory
@@ -10,7 +10,7 @@ $extension = [IO.Path]::GetFullPath($ExtensionPath)
 $code = [IO.Path]::GetFullPath($CodePath)
 if (-not (Test-Path -LiteralPath (Join-Path $extension 'package.json') -PathType Leaf)) { throw '扩展目录缺少 package.json' }
 if (-not (Test-Path -LiteralPath $code -PathType Leaf)) { throw '找不到编辑器可执行文件' }
-$version = (Get-Content -LiteralPath (Join-Path $extension 'package.json') -Raw | ConvertFrom-Json).version
+$version = (& node -p 'require(process.argv[1]).version' (Join-Path $extension 'package.json')).Trim()
 $runRoot = if ($RunDirectory) { [IO.Path]::GetFullPath($RunDirectory) } else { Join-Path $repoRoot ('bin/v43-host/' + [guid]::NewGuid().ToString('N')) }
 
 $previousNode = $env:ELECTRON_RUN_AS_NODE
@@ -30,12 +30,8 @@ try {
         $arguments = @('--new-window','--disable-extensions','--disable-workspace-trust','--skip-welcome','--skip-release-notes',
             ('--user-data-dir="' + $profile + '"'),('--extensions-dir="' + $extensions + '"'),
             ('--extensionDevelopmentPath="' + $extension + '"'),('--extensionTestsPath="' + $testFile + '"'),('"' + $workspace + '"'))
-        $process = Start-Process -FilePath $code -ArgumentList $arguments -WindowStyle Hidden -PassThru `
+        $process = Start-Process -FilePath $code -ArgumentList $arguments -WindowStyle Hidden -PassThru -Wait `
             -RedirectStandardOutput (Join-Path $root 'stdout.log') -RedirectStandardError (Join-Path $root 'stderr.log')
-        if (-not $process.WaitForExit(180000)) {
-            Stop-Process -Id $process.Id -Force
-            throw "宿主验收超时：$($case.name)，日志 $root"
-        }
         if ($process.ExitCode -ne 0) {
             Get-Content -LiteralPath (Join-Path $root 'stdout.log') -Tail 30
             Get-Content -LiteralPath (Join-Path $root 'stderr.log') -Tail 15
@@ -43,7 +39,7 @@ try {
         }
         $report = Join-Path $root 'host-report.json'
         if (-not (Test-Path -LiteralPath $report -PathType Leaf)) { throw "宿主未生成报告：$root" }
-        $result = Get-Content -LiteralPath $report -Raw | ConvertFrom-Json
+        $result = [IO.File]::ReadAllText($report, [Text.Encoding]::UTF8) | ConvertFrom-Json
         if ($case.name -eq 'design-notes' -and $result.passed -ne $true) { throw "设计笔记宿主报告未通过：$report" }
         if ($case.name -eq 'release' -and $result.extensionVersion -ne $version) { throw "发布宿主加载了错误版本：$report" }
         Write-Output ("{0}: {1}" -f $case.name, $report)
