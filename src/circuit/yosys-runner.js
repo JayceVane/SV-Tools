@@ -12,6 +12,29 @@ const MAX_WRAPPER_BYTES = 4 * 1024 * 1024;
 const TIME_SCALE_LINE = /^\s*(timeunit|timeprecision)\s+([0-9]+(?:\.[0-9]+)?)\s*(s|ms|us|ns|ps|fs)\s*;/i;
 const MAX_TIME_SCALE_SCAN_BYTES = 256 * 1024;
 
+// 扫描时间声明前遮住注释和字符串，保留换行，避免块注释里的示例改变 wrapper 语义。
+function maskNonCode(text) {
+    const output = [];
+    let state = 'code';
+    for (let i = 0; i < text.length; i++) {
+        const char = text[i], next = text[i + 1];
+        if (state === 'line') {
+            output.push(char === '\n' || char === '\r' ? char : ' ');
+            if (char === '\n') state = 'code';
+        } else if (state === 'block') {
+            if (char === '*' && next === '/') { output.push(' ', ' '); i++; state = 'code'; }
+            else output.push(char === '\n' || char === '\r' ? char : ' ');
+        } else if (state === 'string') {
+            if (char === '\\' && next !== undefined) { output.push(' ', ' '); i++; }
+            else { output.push(char === '\n' || char === '\r' ? char : ' '); if (char === '"') state = 'code'; }
+        } else if (char === '/' && next === '/') { output.push(' ', ' '); i++; state = 'line'; }
+        else if (char === '/' && next === '*') { output.push(' ', ' '); i++; state = 'block'; }
+        else if (char === '"') { output.push(' '); state = 'string'; }
+        else output.push(char);
+    }
+    return output.join('');
+}
+
 /** @param {string} value Yosys 命令中的单个词。@returns {string} 带引用的词；拒绝换行与 NUL。 */
 function yosysQuote(value) {
     if (typeof value !== 'string' || /[\r\n\0]/.test(value) || value.length > 32768) {
@@ -88,7 +111,7 @@ async function leadingTimeDeclarations(sourceRoot, sources) {
             } finally { await handle.close(); }
         } catch { continue; }
         const found = {};
-        for (const line of text.split(/\r?\n/)) {
+        for (const line of maskNonCode(text).split(/\r?\n/)) {
             const match = TIME_SCALE_LINE.exec(line);
             if (match) found[match[1].toLowerCase()] ??= match[2] + match[3].toLowerCase();
         }

@@ -58,6 +58,16 @@ test('第一个源文件没有时间标度时，把后面文件的时间标度�
     assert.equal(await leadingTimeDeclarations(root, ['half.sv']), null);
 });
 
+test('注释中的时间声明不进入 Slang wrapper', async t => {
+    const { root } = await fixture(t);
+    await fs.writeFile(path.join(root, 'commented.sv'), '/*\ntimeunit 99ns;\ntimeprecision 1ps;\n*/\nmodule commented; endmodule\n');
+    await fs.writeFile(path.join(root, 'real.sv'), '// timeunit 10ns;\ntimeunit 1ns;\nmodule real; endmodule\n');
+    assert.deepEqual(await leadingTimeDeclarations(root, ['commented.sv', 'real.sv']), { timeunit: '1ns' });
+    assert.equal(await leadingTimeDeclarations(root, ['commented.sv']), null);
+    await fs.writeFile(path.join(root, 'inline.sv'), '/* leading example */ timeunit 2ns;\nmodule inline; endmodule\n');
+    assert.deepEqual(await leadingTimeDeclarations(root, ['inline.sv']), { timeunit: '2ns' });
+});
+
 test('Yosys 正常退出却缺少 JSON 时明确失败，不返回之前的网表', async t => {
     const { root, task } = await fixture(t);
     task.run = async () => ({ code: 0, logPath: 'tool.log' });
