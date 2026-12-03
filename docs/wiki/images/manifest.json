@@ -1,7 +1,67 @@
 {
-  "version": "4.1.0",
-  "method": "真实 Webview 与公开验收夹具；4.1 新图在渲染页面中叠加数字标注，未修改插件界面或用生成图片替代截图。",
+  "version": "4.3.0-candidate",
+  "method": "4.3 图片来自真实 VS Code 扩展开发宿主的完整窗口；4.1/4.0 图片来自真实 Webview 与公开验收夹具。均未用生成图片替代界面。",
   "images": [
+    {
+      "file": "architecture-overview-4.3-host.jpg",
+      "version": "4.3.0-candidate",
+      "caption": "真实 VS Code 扩展宿主中的 packet_hub 架构总图",
+      "fixture": "example/struct-packet-hub（公开示例）",
+      "width": 1442,
+      "height": 901,
+      "bytes": 122441,
+      "sha256": "3580ffa6a476a09537001f485dec821a2f1e52fddca53c7050f71eb33984bf19"
+    },
+    {
+      "file": "architecture-interface-4.3-host.jpg",
+      "version": "4.3.0-candidate",
+      "caption": "packet_fifo 的 enqueue 接口束与 packet_link.sink 成员方向",
+      "fixture": "example/struct-packet-hub（公开示例）",
+      "width": 1442,
+      "height": 901,
+      "bytes": 112598,
+      "sha256": "47c5d60082b8ea2943c46d234257c677283d4ac28da935aa96d26ea857d3a6ae"
+    },
+    {
+      "file": "design-note-anchor-4.3-host.jpg",
+      "version": "4.3.0-candidate",
+      "caption": "公开 RTL 选区旁的 Note 徽章与设计笔记",
+      "fixture": "example/struct-packet-hub（公开示例的隔离副本）",
+      "width": 1442,
+      "height": 901,
+      "bytes": 174681,
+      "sha256": "8acadb91948dfb274bad2fcd8d8ffb64f27e4cc5df14335290fc913efd55e75c"
+    },
+    {
+      "file": "design-note-rich-4.3-host.jpg",
+      "version": "4.3.0-candidate",
+      "caption": "真实扩展宿主中的富文本设计笔记编辑器",
+      "fixture": "example/struct-packet-hub（公开示例的隔离副本）",
+      "width": 1442,
+      "height": 901,
+      "bytes": 173900,
+      "sha256": "b96a7c0f999c50681f636d168eee94f6b548f11ce6f3ffee7057e5dee511d03e"
+    },
+    {
+      "file": "design-review-results-4.3-host.jpg",
+      "version": "4.3.0-candidate",
+      "caption": "Icarus 两次真实运行的接收字节与背压检查计数",
+      "fixture": "example/backpressure-review；scripts/verify-backpressure-review.cjs",
+      "width": 1442,
+      "height": 901,
+      "bytes": 123123,
+      "sha256": "49198aa9aafb149d2abeba7a21cd267115e9c36403643ad8c9ac69aa763abd5b"
+    },
+    {
+      "file": "design-review-coverage-4.3-host.jpg",
+      "version": "4.3.0-candidate",
+      "caption": "全用例 PASS 时目标场景未触发与当前检查通过的区别",
+      "fixture": "example/backpressure-review；scripts/verify-backpressure-review.cjs",
+      "width": 1442,
+      "height": 901,
+      "bytes": 126875,
+      "sha256": "6c2186e303c22028da3a01c0e530466e952a6d08ebc4c52c28bb1bb852581104"
+    },
     {
       "file": "waveform-bits-light.png",
       "caption": "总线展开、角色图标、背景高亮与分组菜单",
@@ -130,6 +190,20 @@
   ],
   "captureScript": "bin/capture-wiki41.js（本地文档采集）",
   "captures": [
+    {
+      "version": "4.3.0-candidate",
+      "at": "2026-12-03",
+      "sourceCommit": "ddfa2ba",
+      "method": "VS Code Extension Development Host 完整窗口截图；公开架构示例、隔离副本笔记与真实 Icarus 回归。",
+      "images": [
+        "architecture-overview-4.3-host.jpg",
+        "architecture-interface-4.3-host.jpg",
+        "design-note-anchor-4.3-host.jpg",
+        "design-note-rich-4.3-host.jpg",
+        "design-review-results-4.3-host.jpg",
+        "design-review-coverage-4.3-host.jpg"
+      ]
+    },
     {
       "version": "4.1.0",
       "at": "2026-10-30T03:55:06.725Z",

@@ -1,33 +1,44 @@
-# 设计笔记与设计讲解（4.3 候选版）
+# 跟图写设计笔记、看设计讲解（4.3 候选版）
 
-本页适用于匹配的 4.3 候选构建；当前正式安装基线仍为 4.2.1。设计笔记说明源码附近的意图，设计讲解把约定、实现、预期检查和实际运行材料放在同一阅读路径上。
+本页对应 **4.3 候选构建**；正式安装版目前仍是 4.2.1。下面的画面来自真实 VS Code 扩展开发宿主，使用仓库公开示例。你可以先照着做一条笔记，再读设计讲解中的实际仿真结果。
 
-## 从 RTL 建立笔记
+## 在 RTL 旁边记下“为什么这样写”
 
-1. 保存 HDL，在要说明的代码上选中范围，执行 **SV Tools：将设计笔记绑定到选区**；在 `begin : name` 内可选 **将设计笔记绑定到具名块**。
-2. 填写标题，扩展会在 `docs/design-notes/` 建立 `.svnote.md` 和锚点元数据。源码中的 Note 徽章可打开笔记，悬停可预览正文。
-3. 在笔记中执行 **用富文本编辑设计笔记**，或切换到 Markdown 源码。保存后用 **文档历史** 查看版本。富文本加载时检查 Markdown 往返保真度，发现语义变化会使用源码模式。
+1. 打开一个 `.sv` 文件，选中需要解释的代码。例如截图中选中 `packet_link arbitrated();`。
+2. 按 **Ctrl+Shift+P**，输入 `SV Tools: Link Design Note to Selection`（中文可搜索“将设计笔记绑定到选区”），填写标题。
+3. 扩展会在工程内建立 `docs/design-notes/*.svnote.md`。源码旁出现 **Note** 徽章；点击它即可回到笔记。
 
-移动源码或修改行号后，锚点会尝试重新定位。运行 `note check` 查看失效或歧义锚点；无法唯一确定时，应在新选区手动重锚。原有 `//:` 和 `//<` 标记仍可使用。
+[![4.3 源码 Note 徽章和设计笔记的真实界面](https://raw.githubusercontent.com/wiki/JayceVane/SV-Tools/images/design-note-anchor-4.3-host.jpg)](https://raw.githubusercontent.com/wiki/JayceVane/SV-Tools/images/design-note-anchor-4.3-host.jpg)
 
-## 导出与定版
+一条有用的笔记可以只写三件事：**设计意图**（例如仲裁后的报文进入 FIFO）、**接口约定**（谁给 valid、谁给 ready）、**核对办法**（用什么测试证明）。标题和正文都可以再改；代码移动后，运行 `note check` 查找失效或歧义锚点，必要时重新选中代码绑定。
 
-执行 **SV Tools：导出设计笔记**，选当前笔记、主题或全部笔记，再选 Markdown、HTML 或 PDF，以及草稿或 **固定笔记版本**。输出放在工程内目录，生成的清单记录正文版本、源码和关联运行材料的文件身份。PDF 使用本机 Edge；CLI 可用 `--browser` 指定 Chromium 路径。
+## 用富文本编辑，不必记 Markdown 语法
 
-```powershell
-.\svtools-agent.cmd note check --workspace D:\rtl\demo
-.\svtools-agent.cmd note get --workspace D:\rtl\demo --note nt_reset
-.\svtools-agent.cmd note export --workspace D:\rtl\demo --topic "FIFO 复位" --format html --out docs/fifo-design --final
-```
+在笔记文件中打开命令面板，执行 `SV Tools: Open Rich Design Note Editor`（“用富文本编辑设计笔记”）。右侧显示排版后的标题、段落和列表；需要直接改 Markdown 时切回源码，再保存。
 
-CLI 更新笔记时先用 `note get` 读取 `etag`，再以 `note update --expect <etag>` 提交，避免覆盖他人修改。定版清单可作为设计侧 `design submit --evidence` 的输入；验证侧仍需单独提交编译、仿真及 ΔCycle 证据。[交接步骤](https://github.com/JayceVane/SV-Tools/wiki/Design-Delivery)说明候选与证据如何保持同版。
+[![4.3 富文本设计笔记的真实界面](https://raw.githubusercontent.com/wiki/JayceVane/SV-Tools/images/design-note-rich-4.3-host.jpg)](https://raw.githubusercontent.com/wiki/JayceVane/SV-Tools/images/design-note-rich-4.3-host.jpg)
 
-## 结合真实运行讲解设计
+设计笔记说明你的判断依据，不能单靠文字宣称功能已通过。要交付文档时执行 **SV Tools：导出设计笔记**，选择当前笔记、主题或全部笔记，以及 Markdown、HTML 或 PDF。定版时选“固定笔记版本”，让后续复核能回到同一份正文。
 
-在工程根目录放置 `svtools.review.json`，执行 **SV Tools：打开设计讲解**；已选择工程时，也可从 **设计进展** 打开。先选择要判断的行为，再沿事件查看约定、结构、前提、期望值和检查方法。事件可关联架构中的实例与连接，并显示跨模块接口的上游保证和下游前提。
+## 设计讲解：先问“测到了吗”
 
-在 `.svnote.md` 中执行 **创建笔记评审定版**，选择与锚点匹配的 Icarus 运行或已有运行 JSON，并确认测试检查行。命令会核对运行输入及产物哈希，保存只读 Note 版本，并在 `svtools.review.json` 追加待审阅条目。随后执行 **核对笔记定版**，可打开关联规则、原始日志及波形；运行输入、锚点或定版 Note 改变时，界面会指出受影响材料。
+在工程根目录有 `svtools.review.json` 和关联运行材料时，执行 `SV Tools: Open Design Walkthrough`（“打开设计讲解”）。选择待核对的行为，依次阅读接口约定、触发条件、检查方法和实际结果。此处示例是“当 `valid=1`、`ready=0` 时，数据必须保持”。
 
-讲解中的不同候选可以各用自己的采样时刻，对照同一事务位置的预期值与 VCD/FST 记录值。波形链接需要完整层级信号路径，点击后定位到采样点。值相符只说明该采样点的比较结果；用例是否触发、检查是否通过及覆盖范围仍须单独核对。文件哈希说明材料与记录一致，设计推导和独立预期由审阅者判断。
+[![4.3 两次真实仿真的接收和背压计数](https://raw.githubusercontent.com/wiki/JayceVane/SV-Tools/images/design-review-results-4.3-host.jpg)](https://raw.githubusercontent.com/wiki/JayceVane/SV-Tools/images/design-review-results-4.3-host.jpg)
 
-需要编写 `svtools.review.json` 的规则、事件、候选及运行收据时，参阅仓库中的 `docs/DESIGN_REVIEW.md` 完整清单格式。
+两次运行都显示“全用例 PASS”，也都按顺序收到了两个字节。接着点击 **背压保持检查是否执行**，再展开 **查看实际结果**：
+
+[![4.3 设计讲解区分未触发和检查通过](https://raw.githubusercontent.com/wiki/JayceVane/SV-Tools/images/design-review-coverage-4.3-host.jpg)](https://raw.githubusercontent.com/wiki/JayceVane/SV-Tools/images/design-review-coverage-4.3-host.jpg)
+
+| 运行 | 全用例结果 | 背压保持检查次数 | 对这条要求能下的结论 |
+| --- | --- | ---: | --- |
+| A | PASS | 0 | **目标场景未触发**；尚不能证明背压保持 |
+| B | PASS | 3 | **当前检查通过**；再核对原始日志、波形和检查条件 |
+
+这两个结果来自公开的 `example/backpressure-review`，用真实 Icarus 分别运行无 `+STALL` 和带 `+STALL` 的测试。页面可继续点“查看检查计数”“查看运行记录”或“跳到计数汇总采样点”，查看原始材料。波形中的一个采样值相符，只说明该点的比较结果；是否覆盖目标场景要看触发和检查次数。
+
+## 交给下一位审阅者
+
+设计侧可创建**笔记评审定版**，把当前笔记和对应运行材料绑定；审阅者再用**核对笔记定版**检查锚点、原始日志、波形及文件身份。修改 RTL、测试台或笔记后，重新核对受影响材料。独立编译、仿真与 ΔCycle 证据的交接见[从架构交接到验证](https://github.com/JayceVane/SV-Tools/wiki/Design-Delivery)。
+
+需要手写 `svtools.review.json` 的规则、事件和运行收据时，参阅仓库 `docs/DESIGN_REVIEW.md`。Agent ZIP 的 `note get` / `note update --expect <etag>` 适合脚本或多人协作；第一次使用先走上面的界面步骤。

@@ -2,7 +2,7 @@
 
 SV Tools 为 Verilog/SystemVerilog 开发提供格式化、代码生成、语义补全、Icarus/Vivado 工具链，以及内嵌波形和电路查看。**4.2.1 是当前正式安装基线**（Windows x64）。标有 **4.3 候选版** 的功能页对应尚未正式发布的版本，需使用匹配的 4.3 构建；安装 4.2.1 时不应期待这些入口。
 
-[Visual Studio Marketplace](https://marketplace.visualstudio.com/items?itemName=JayceVane.svtools) · [Open VSX](https://open-vsx.org/extension/JayceVane/svtools) · [GitHub Releases](https://github.com/JayceVane/SV-Tools/releases/tag/v4.2.1) · [带编号的界面图解](https://github.com/JayceVane/SV-Tools/wiki/Screenshots)
+[Visual Studio Marketplace](https://marketplace.visualstudio.com/items?itemName=JayceVane.svtools) · [Open VSX](https://open-vsx.org/extension/JayceVane/svtools) · [GitHub Releases](https://github.com/JayceVane/SV-Tools/releases/tag/v4.2.1) · [真实界面截图与跟图教程](https://github.com/JayceVane/SV-Tools/wiki/Screenshots)
 
 ## 从这里开始
 
@@ -29,7 +29,11 @@ SV Tools 为 Verilog/SystemVerilog 开发提供格式化、代码生成、语义
 
 ## 界面预览
 
-[界面图解](https://github.com/JayceVane/SV-Tools/wiki/Screenshots)按“在哪里点击 → 画面如何变化 → 下一步做什么”组织。新版图中的数字是文档标注，对应图下的操作表，不是插件按钮。
+[界面图解](https://github.com/JayceVane/SV-Tools/wiki/Screenshots)按“在哪里点击 → 画面如何变化 → 下一步做什么”组织。4.3 候选功能采用真实 VS Code 完整窗口截图；下方 4.1 图中的数字是文档标注，不是插件按钮。
+
+[![4.3 候选版：真实 VS Code 架构查看器](https://raw.githubusercontent.com/wiki/JayceVane/SV-Tools/images/architecture-overview-4.3-host.jpg)](https://github.com/JayceVane/SV-Tools/wiki/Architecture-Design)
+
+从顶层看到模块连接，再点开接口束核对成员方向。[跟图建立架构](https://github.com/JayceVane/SV-Tools/wiki/Architecture-Design) · [写设计笔记并查看仿真覆盖](https://github.com/JayceVane/SV-Tools/wiki/Design-Notes)
 
 [![4.1 波形工作区：A/B、总线展开与时间导航](https://raw.githubusercontent.com/wiki/JayceVane/SV-Tools/images/waveform-workspace-4.1-light.png)](https://github.com/JayceVane/SV-Tools/wiki/Waveforms)
 
