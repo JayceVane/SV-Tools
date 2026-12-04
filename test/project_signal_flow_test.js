@@ -1,7 +1,7 @@
 'use strict';
 const test = require('node:test'), assert = require('node:assert/strict'), fs = require('node:fs/promises'), path = require('node:path');
 const { fromYosys } = require('../src/circuit/adapters/yosys');
-const { traceProjectSignal } = require('../src/project/signal-flow');
+const { traceProjectSignal } = require('../src/circuit/project-signal-flow');
 const { projectTree } = require('../src/project/tree-model');
 const port = (direction, bits) => ({ direction, bits });
 const cell = (type, connections) => ({ type, connections });

@@ -3,10 +3,10 @@
 const fs = require('node:fs/promises');
 const os = require('node:os');
 const path = require('node:path');
-const { createHash, randomUUID } = require('node:crypto');
-const { cancelledError } = require('../toolchains/job');
+const { randomUUID } = require('node:crypto');
 const { parseXpr, samePath } = require('./xpr');
-const { script, sessionScript, readRows, rowsOf, parametersOf, removeFromProject } = require('./asset-task');
+const { rowsOf, parametersOf, removeFromProject } = require('./asset-task');
+const { hash, member, createAssetProjectActions } = require('./asset-project-actions');
 const { openBlockDesignPanels } = require('./block-design-view');
 const { openIpPanels, resolveEdits } = require('./ip-view');
 const { openIpFormPanels } = require('./ip-form-view');
@@ -21,16 +21,12 @@ const bd = require('./block-design');
 const IP_EXTENSION = /\.(xci|xcix)$/iu;
 const BD_EXTENSION = /\.bd$/iu;
 const choices = entries => entries.map(([value, label, description]) => ({ value, label, description }));
-const member = (project, file, fileset) => project.sets.some(set =>
-    (!fileset || fileset === set.name) && set.files.some(item => samePath(item, file)));
-
 function assets(project, extension) {
     return project.sets.flatMap(set => set.files.filter(file => extension.test(file)).map(file => ({
         file, fileset: set.name, label: path.basename(file), description: set.name, detail: path.relative(path.dirname(project.path), file)
     })));
 }
 
-const hash = async file => createHash('sha256').update(await fs.readFile(file)).digest('hex');
 const IP_LANGUAGES = ['verilog', 'systemverilog', 'vhdl'];
 
 function activateAssetCommands(context, { vscode, findProjectXpr, incrementalAction, runIncrementalTcl, pickerToken, refresh, resolveBinDir }) {
@@ -38,7 +34,6 @@ function activateAssetCommands(context, { vscode, findProjectXpr, incrementalAct
     const describeIp = createIpMetadata(resolveBinDir);
     const catalogCache = new Map(context.workspaceState?.get(cacheName, []) || []), ipCache = new Map();
     const blockCache = createBlockDesignCache(context.storageUri?.fsPath, 'model', 8);
-    let reads = Promise.resolve();
     const window = vscode.window;
     let lastHdlEditor = window.activeTextEditor;
     const pick = (items, title, options = {}) => window.showQuickPick(items, {
@@ -50,53 +45,14 @@ function activateAssetCommands(context, { vscode, findProjectXpr, incrementalAct
     const files = options => window.showOpenDialog({ canSelectMany: false, ...options });
     const confirm = async (message, button) => await window.showWarningMessage(message, { modal: true }, button) === button;
 
-    async function projectFor(expectedXpr) {
-        const xpr = await findProjectXpr();
-        if (!xpr) throw new Error('请先选择 Vivado 工程（.xpr）');
-        if (expectedXpr && !samePath(expectedXpr, xpr)) throw new Error('工程已切换，请从当前工程重新打开');
-        return { xpr, project: parseXpr(xpr) };
-    }
-
-    function projectAction(label, expectedXpr, callback, quiet = false) {
-        return incrementalAction(label, async () => {
-            const { xpr, project } = await projectFor(expectedXpr);
-
-            async function run(name, body, { readOnly = false, needsWritableProject = false, target, guard, quiet = readOnly } = {}) {
-                const result = await runIncrementalTcl(name + '.tcl', script(xpr, body, { readOnly: readOnly && !needsWritableProject }), xpr, async current => {
-                    if (pickerToken()?.isCancellationRequested) return false;
-                    if (target && !member(current, target.file, target.fileset)) return false;
-                    if (guard && await hash(target.file) !== guard) {
-                        throw new Error('资产文件已在其他位置修改，请先刷新');
-                    }
-                    return true;
-                }, { quiet, readOnly, sessionBody: sessionScript(body), watch: target ? [target.file] : [] });
-                if (result?.status === 'cancelled') throw cancelledError('Vivado 操作已取消');
-                if (result?.code !== 0 || !result.logPath) {
-                    const detail = result?.stdout?.match(/^SVTOOLS_TCL_ERROR (.*)$/mu)?.[1];
-                    throw new Error(detail || result?.issues?.find(item => item.level === 'ERROR')?.text || result?.error || '请查看 Vivado 输出');
-                }
-                const directory = path.dirname(result.logPath);
-                const rows = await readRows(directory);
-                if (!readOnly) {
-                    if (name.startsWith('ip_') || name.startsWith('bd_')) ipCache.clear();
-                    if (name === 'ip_update_catalog') {
-                        catalogCache.clear();
-                        await context.workspaceState?.update(cacheName, []);
-                    }
-                    await refresh();
-                }
-                return { rows, directory, stdout: result.stdout || '' };
+    const { projectFor, queueAction } = createAssetProjectActions({ findProjectXpr, incrementalAction,
+        runIncrementalTcl, pickerToken, refresh, async onChanged(name) {
+            if (name.startsWith('ip_') || name.startsWith('bd_')) ipCache.clear();
+            if (name === 'ip_update_catalog') {
+                catalogCache.clear();
+                await context.workspaceState?.update(cacheName, []);
             }
-            try { return await callback({ project, xpr, run }); }
-            catch (error) { if (error.code !== 'TOOL_CANCELLED') throw error; }
-        }, { quiet });
-    }
-
-    function queueAction(label, xpr, callback, active = () => true, quiet = false) {
-        const request = reads.then(() => active() ? projectAction(label, xpr, callback, quiet) : undefined);
-        reads = request.catch(() => {});
-        return request;
-    }
+        } });
 
     function store(map, key, value, limit) {
         map.delete(key);

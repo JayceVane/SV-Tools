@@ -6,7 +6,7 @@ const { createHash } = require('node:crypto');
 const { tokenize } = require('../editor/completion/syntax');
 const { sourceHash } = require('../circuit/source-snapshots');
 const { traceSelection, traceCandidates, keyPath } = require('../circuit/trace-source');
-const { traceProjectSignal } = require('./signal-flow');
+const { traceProjectSignal } = require('../circuit/project-signal-flow');
 const { buildRTLDesign, createRTLIndex, protectedRanges } = require('./rtl-model');
 const { buildTraceContext, containsTarget } = require('./trace-context');
 const MAX_FILES = 4096, MAX_FILE_BYTES = 2 * 1024 * 1024, MAX_TOTAL_BYTES = 16 * 1024 * 1024;
