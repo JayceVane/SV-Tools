@@ -20,7 +20,22 @@
 
 [![4.3 interface 和 modport 成员方向的真实扩展界面](https://raw.githubusercontent.com/wiki/JayceVane/SV-Tools/images/architecture-interface-4.3-host.jpg)](https://raw.githubusercontent.com/wiki/JayceVane/SV-Tools/images/architecture-interface-4.3-host.jpg)
 
+点击图片查看原尺寸：详情中应能找到 `payload / lane / last / valid` 的输入方向和 `ready` 的输出方向。
+
 若图上标着“待确认”，回到接口定义与模块端口，核对位宽、方向、时钟和复位。把未定事项写进设计说明，别把图自动判成已验证的电路。
+
+## 用仓库示例复跑一次
+
+使用 Node.js 22 或 24，在仓库根目录运行下面的命令。先把公开示例复制到临时练习目录，导出文件便不会写回示例源码。
+
+```powershell
+$demo = Join-Path $env:TEMP ('svtools-packet-hub-' + [guid]::NewGuid().ToString('N'))
+Copy-Item .\example\struct-packet-hub $demo -Recurse
+node src/cli/main.js design check --workspace $demo --top packet_hub --engine struct
+node src/cli/main.js design export --workspace $demo --top packet_hub --format html --out architecture.html
+```
+
+`design check` 应返回 `status=success`、`data.status=clean` 和 `data.errorCount=0`；`design export` 应生成 11 个章节，并在回执的 `artifacts[].path` 给出 HTML 路径。这里的 `--out architecture.html` 相对于 **`--workspace`**，不是终端当前目录。示例中的部分子模块只有结构、尚未实现，导出时出现 `UNDRIVEN_OUTPUT` 警告；打开 HTML 对照这些待实现项，不要把警告当作已完成实现。
 
 ## 把架构交给 RTL 前，做三件事
 

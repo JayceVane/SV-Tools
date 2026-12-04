@@ -1,6 +1,17 @@
 # 跟图写设计笔记、看设计讲解（4.3 候选版）
 
-本页对应 **4.3 候选构建**；正式安装版目前仍是 4.2.1。下面的画面来自真实 VS Code 扩展开发宿主，使用仓库公开示例。你可以先照着做一条笔记，再读设计讲解中的实际仿真结果。
+本页对应 **4.3 候选构建**；正式安装版目前仍是 4.2.1。下面的画面来自真实 VS Code 扩展开发宿主，使用仓库公开示例。可从公开的 [4.3 候选源码分支](https://github.com/JayceVane/SV-Tools/tree/feat/v4-3-design-review)开始；该分支的 [CONTRIBUTING.md](https://github.com/JayceVane/SV-Tools/blob/feat/v4-3-design-review/CONTRIBUTING.md) 说明源码环境。你可以先照着做一条笔记，再读设计讲解中的实际仿真结果。
+
+## 先准备两个公开示例
+
+- **写笔记**：从仓库源码的 `example/struct-packet-hub` 复制一份到自己的练习目录，在 VS Code 的 **4.3 候选版扩展宿主** 中打开副本。这样练习创建笔记不会改动仓库原始示例。若从源码开发，按上面的 `CONTRIBUTING.md` 准备依赖，再按 **F5** 启动扩展开发宿主。
+- **看真实仿真**：需要 Node.js 22 或 24、Icarus Verilog 和当前仓库源码。在仓库根目录运行下面的命令；它会编译、运行两种激励，核对日志与 VCD，并在最后打印生成的练习目录。`example/backpressure-review` **只有源文件和题面**，不能直接打开它期待出现设计讲解。
+
+```powershell
+node scripts/verify-backpressure-review.cjs
+```
+
+若自动探测不到 Icarus，追加 `--iverilog <Icarus 的 bin 目录>`；Cygwin 构建还可用 `--cygwin <含 cygwin1.dll 的目录>`。将命令最后打印的 `bin/backpressure-review-...` 目录作为 VS Code 工作区打开，确认根目录有 `svtools.review.json`。设计讲解中的运行 A 应显示 `hold_checks=0`，运行 B 应显示 `hold_checks=3`。这是**4.3 候选构建的源码复现方法**，不是 4.2.1 已发布 VSIX 的入口。
 
 ## 在 RTL 旁边记下“为什么这样写”
 
@@ -10,6 +21,8 @@
 
 [![4.3 源码 Note 徽章和设计笔记的真实界面](https://raw.githubusercontent.com/wiki/JayceVane/SV-Tools/images/design-note-anchor-4.3-host.jpg)](https://raw.githubusercontent.com/wiki/JayceVane/SV-Tools/images/design-note-anchor-4.3-host.jpg)
 
+点击图片查看原尺寸：源码第 19 行旁是 **Note** 徽章，右侧是对应的 `.svnote.md` 正文。
+
 一条有用的笔记可以只写三件事：**设计意图**（例如仲裁后的报文进入 FIFO）、**接口约定**（谁给 valid、谁给 ready）、**核对办法**（用什么测试证明）。标题和正文都可以再改；代码移动后，运行 `note check` 查找失效或歧义锚点，必要时重新选中代码绑定。
 
 ## 用富文本编辑，不必记 Markdown 语法
@@ -18,11 +31,13 @@
 
 [![4.3 富文本设计笔记的真实界面](https://raw.githubusercontent.com/wiki/JayceVane/SV-Tools/images/design-note-rich-4.3-host.jpg)](https://raw.githubusercontent.com/wiki/JayceVane/SV-Tools/images/design-note-rich-4.3-host.jpg)
 
+点击图片查看原尺寸：右侧的“源码模式”可在排版编辑与 Markdown 之间切换。
+
 设计笔记说明你的判断依据，不能单靠文字宣称功能已通过。要交付文档时执行 **SV Tools：导出设计笔记**，选择当前笔记、主题或全部笔记，以及 Markdown、HTML 或 PDF。定版时选“固定笔记版本”，让后续复核能回到同一份正文。
 
 ## 设计讲解：先问“测到了吗”
 
-在工程根目录有 `svtools.review.json` 和关联运行材料时，执行 `SV Tools: Open Design Walkthrough`（“打开设计讲解”）。选择待核对的行为，依次阅读接口约定、触发条件、检查方法和实际结果。此处示例是“当 `valid=1`、`ready=0` 时，数据必须保持”。
+打开上面脚本生成的工作区，执行 `SV Tools: Open Design Walkthrough`（“打开设计讲解”）。选择待核对的行为，依次阅读接口约定、触发条件、检查方法和实际结果。此处示例是“当 `valid=1`、`ready=0` 时，数据必须保持”。自己编写项目时，工程根目录也需要 `svtools.review.json` 及其引用的运行材料。
 
 [![4.3 两次真实仿真的接收和背压计数](https://raw.githubusercontent.com/wiki/JayceVane/SV-Tools/images/design-review-results-4.3-host.jpg)](https://raw.githubusercontent.com/wiki/JayceVane/SV-Tools/images/design-review-results-4.3-host.jpg)
 

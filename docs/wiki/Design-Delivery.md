@@ -15,6 +15,18 @@
 
 **关键点**：改了架构、RTL 或测试材料，要先看当前候选是否仍有效。不要把上一次 PASS 贴到新源码上。
 
+## 想先看一套完整材料？运行 FIFO 练习
+
+从仓库源码根目录运行下面的脚本，需要 Node.js 22 或 24 及 Icarus Verilog。找不到 Icarus 时追加 `--iverilog <Icarus 的 bin 目录>`；Cygwin 构建还可追加 `--cygwin <含 cygwin1.dll 的目录>`。
+
+```powershell
+node scripts/verify-fifo-workflow.cjs --review
+```
+
+脚本最后打印生成目录 `bin/fifo-e2e-...`。在其中看 `spec.json`、`rtl/afifo.sv`、`sim/tb_fifo.sv`、`reports/design.md` 和各轮的 `reports/*-evidence.json`；`reports/summary.json` 汇总结果。它依次运行基线、注入同步链复位缺陷、修复三轮：缺陷轮应被判失败，修复轮应被接受。这样可以把下文的计划、候选、日志、波形和复核状态对应到具体文件。
+
+这是**单机分阶段试点**：脚本自动扮演三个协作角色，便于学习文件格式和失效规则；正式交付仍需设计者、验证者和协调者分别核对独立预期及原始材料。若只想先理解“PASS 为什么还可能没测到目标场景”，看[背压讲解练习](https://github.com/JayceVane/SV-Tools/wiki/Design-Notes)。
+
 ## 第 1 步：固定架构版本
 
 先按[跟图建立架构](https://github.com/JayceVane/SV-Tools/wiki/Architecture-Design)完成 `design check --engine struct` 和 `design export`。架构设计者核对回执中的 `data.revision`、`data.sourceFiles`、`artifacts[].sha256` 以及未决约束，再交给 RTL 设计者。

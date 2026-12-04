@@ -2,6 +2,8 @@
 
 SV Tools 为 Verilog/SystemVerilog 开发提供格式化、代码生成、语义补全、Icarus/Vivado 工具链，以及内嵌波形和电路查看。**4.2.1 是当前正式安装基线**（Windows x64）。标有 **4.3 候选版** 的功能页对应尚未正式发布的版本，需使用匹配的 4.3 构建；安装 4.2.1 时不应期待这些入口。
 
+想试用本 Wiki 的 4.3 跟图教程，可从[公开候选源码分支](https://github.com/JayceVane/SV-Tools/tree/feat/v4-3-design-review)按开发环境说明启动扩展宿主；[设计笔记教程](https://github.com/JayceVane/SV-Tools/wiki/Design-Notes)列出了两个可复跑的示例。候选源码不是正式发布的 VSIX。
+
 [Visual Studio Marketplace](https://marketplace.visualstudio.com/items?itemName=JayceVane.svtools) · [Open VSX](https://open-vsx.org/extension/JayceVane/svtools) · [GitHub Releases](https://github.com/JayceVane/SV-Tools/releases/tag/v4.2.1) · [真实界面截图与跟图教程](https://github.com/JayceVane/SV-Tools/wiki/Screenshots)
 
 ## 从这里开始

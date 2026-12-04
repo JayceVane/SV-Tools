@@ -2,7 +2,7 @@
 
 ## 4.3 候选版：在 VS Code 里实际操作
 
-下面六张是 **4.3 候选构建在真实 VS Code 扩展开发宿主中的完整窗口截图**，没有用设计稿替代界面。架构和笔记使用仓库公开的 `example/struct-packet-hub`；设计讲解使用 `example/backpressure-review`，由真实 Icarus 运行两种激励后载入。两组演示都与用户工程隔离。
+下面六张是 **4.3 候选构建在真实 VS Code 扩展开发宿主中的完整窗口截图**，没有用设计稿替代界面。架构和笔记使用仓库公开的 `example/struct-packet-hub`；设计讲解使用 `example/backpressure-review`，由真实 Icarus 运行两种激励后载入。两组演示都与用户工程隔离。GitHub Wiki 会把整窗图缩小；**点击图片或表中的图名可打开 1442×901 原图**，按旁边的文字寻找控件。
 
 | 想看什么 | 从画面里找哪里 | 跟图操作 |
 | --- | --- | --- |
