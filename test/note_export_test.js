@@ -6,6 +6,7 @@ const path = require('node:path');
 const assert = require('node:assert/strict');
 const test = require('node:test');
 const { run } = require('../src/cli/main');
+const { activateNoteExport } = require('../src/design/note-export-view');
 
 async function workspace(t) {
     const base = await fs.realpath(os.tmpdir());
@@ -46,4 +47,33 @@ test('合并主题 Markdown 和 HTML，安全导出，并用定版清单参与�
     assert.equal(submitted.modules[0].designCurrent, true);
     await ok('note', 'update', '--note', note.id, '--expect', note.etag, '--body', 'draft.md');
     assert.equal((await ok('design', 'tasks')).modules[0].designCurrent, false);
+});
+
+test('笔记文件的快速导出只需一次选择，并产出 HTML 草稿', async t => {
+    const { root, ok } = await workspace(t);
+    const note = await ok('note', 'add', '--note', 'nt_quick', '--title', '快速预览');
+    class Uri {
+        constructor(fsPath) { this.fsPath = fsPath; this.scheme = 'file'; }
+        toString() { return 'file:' + this.fsPath; }
+        static file(fsPath) { return new Uri(fsPath); }
+        static joinPath(base, relative) { return new Uri(path.join(base.fsPath, relative)); }
+    }
+    let command, picks = 0, manifest;
+    const vscode = { Uri, ProgressLocation: { Notification: 1 },
+        commands: { registerCommand(name, handler) { assert.equal(name, 'svtools.note.export'); command = handler; return { dispose() {} }; } },
+        workspace: { workspaceFolders: [{ uri: Uri.file(root) }], textDocuments: [],
+            getWorkspaceFolder: () => ({ uri: Uri.file(root) }) },
+        window: { activeTextEditor: { document: { uri: Uri.file(path.join(root, note.path)) } },
+            showQuickPick: async choices => { picks++; return choices[0]; },
+            showInputBox: () => assert.fail('快速导出不应询问输出目录'),
+            withProgress: async (options, callback) => callback(),
+            showInformationMessage: async message => { manifest = message.split(' · ')[1]; },
+            showErrorMessage: message => assert.fail(message) } };
+    activateNoteExport({ subscriptions: [] }, vscode);
+    await command();
+    assert.equal(picks, 1);
+    const exported = JSON.parse(await fs.readFile(path.join(root, manifest), 'utf8'));
+    assert.equal(exported.final, false);
+    assert.deepEqual(exported.notes.map(item => item.id), ['nt_quick']);
+    assert.ok(exported.artifacts.some(item => item.path.endsWith('.html')));
 });

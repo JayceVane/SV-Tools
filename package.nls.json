@@ -1,4 +1,5 @@
 {
+  "submenu.note.title": "Design Notes",
   "config.title": "SystemVerilog Tools",
   "cfg.tabSize.desc": "Number of spaces for indentation",
   "cfg.useTab.desc": "Use tab for indentation",

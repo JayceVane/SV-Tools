@@ -133,104 +133,104 @@
       {
         "command": "svtools.formatDocument",
         "title": "%cmd.formatDocument.title%",
-        "category": "SystemVerilog Tools"
+        "category": "SV Tools"
       },
       {
         "command": "svtools.moduleInstantiation",
         "title": "%cmd.moduleInstantiation.title%",
-        "category": "SystemVerilog Tools",
+        "category": "SV Tools",
         "icon": "icon.png"
       },
       {
         "command": "svtools.generateTestbench",
         "title": "%cmd.generateTestbench.title%",
-        "category": "SystemVerilog Tools"
+        "category": "SV Tools"
       },
       {
         "command": "svtools.repeatCode",
         "title": "%cmd.repeatCode.title%",
-        "category": "SystemVerilog Tools"
+        "category": "SV Tools"
       },
       {
         "command": "svtools.alignCode",
         "title": "%cmd.alignCode.title%",
-        "category": "SystemVerilog Tools"
+        "category": "SV Tools"
       },
       {
         "command": "svtools.insertHeader",
         "title": "%cmd.insertHeader.title%",
-        "category": "SystemVerilog Tools"
+        "category": "SV Tools"
       },
       {
         "command": "svtools.iverilog.lint",
         "title": "%cmd.iverilog_lint.title%",
-        "category": "SystemVerilog Tools",
+        "category": "SV Tools",
         "icon": "$(search)"
       },
       {
         "command": "svtools.lint.selectEngine",
         "title": "%cmd.lint_selectEngine.title%",
-        "category": "SystemVerilog Tools",
+        "category": "SV Tools",
         "icon": "$(zap)"
       },
       {
         "command": "svtools.xvlog.elaborate",
         "title": "%cmd.xvlog_elaborate.title%",
-        "category": "SystemVerilog Tools",
+        "category": "SV Tools",
         "icon": "$(checklist)"
       },
       {
         "command": "svtools.iverilog.simulate",
         "title": "%cmd.iverilog_simulate.title%",
-        "category": "SystemVerilog Tools",
+        "category": "SV Tools",
         "icon": "$(play)"
       },
       {
         "command": "svtools.iverilog.stopSimulation",
         "title": "%cmd.iverilog_stopSimulation.title%",
-        "category": "SystemVerilog Tools",
+        "category": "SV Tools",
         "icon": "$(debug-stop)"
       },
       {
         "command": "svtools.iverilog.openWaveform",
         "title": "%cmd.iverilog_openWaveform.title%",
-        "category": "SystemVerilog Tools",
+        "category": "SV Tools",
         "icon": "$(pulse)"
       },
       {
         "command": "svtools.iverilog.waveformFromText",
         "title": "%cmd.iverilog_waveformFromText.title%",
-        "category": "SystemVerilog Tools",
+        "category": "SV Tools",
         "icon": "$(pulse)"
       },
       {
         "command": "svtools.iverilog.showText",
         "title": "%cmd.iverilog_showText.title%",
-        "category": "SystemVerilog Tools",
+        "category": "SV Tools",
         "icon": "$(go-to-file)"
       },
       {
         "command": "svtools.vivado.runScript",
         "title": "%cmd.vivado_runScript.title%",
-        "category": "SystemVerilog Tools"
+        "category": "SV Tools"
       },
       {
         "command": "svtools.vivado.runActiveScript",
         "title": "%cmd.vivado_runActiveScript.title%",
-        "category": "SystemVerilog Tools",
+        "category": "SV Tools",
         "icon": "$(play)"
       },
       {
         "command": "svtools.vivado.runScriptInSession",
         "title": "%cmd.vivado_runScriptInSession.title%",
-        "category": "SystemVerilog Tools",
+        "category": "SV Tools",
         "icon": "$(debug-start)",
         "enablement": "svtools.vivado.hasProject"
       },
       {
         "command": "svtools.vivado.stop",
         "title": "%cmd.vivado_stop.title%",
-        "category": "SystemVerilog Tools"
+        "category": "SV Tools"
       },
       {
         "command": "svtools.vivado.summary",
@@ -260,193 +260,193 @@
       {
         "command": "svtools.vivado.createProject",
         "title": "%cmd.vivado_createProject.title%",
-        "category": "SystemVerilog Tools"
+        "category": "SV Tools"
       },
       {
         "command": "svtools.vivado.addToFileset",
         "title": "%cmd.vivado_addToFileset.title%",
-        "category": "SystemVerilog Tools",
+        "category": "SV Tools",
         "icon": "$(add)"
       },
       {
         "command": "svtools.vivado.removeFromFileset",
         "title": "%cmd.vivado_removeFromFileset.title%",
-        "category": "SystemVerilog Tools",
+        "category": "SV Tools",
         "icon": "$(remove)"
       },
       {
         "command": "svtools.vivado.simulate",
         "title": "%cmd.vivado_simulate.title%",
-        "category": "SystemVerilog Tools",
+        "category": "SV Tools",
         "icon": "$(play)"
       },
       {
         "command": "svtools.simulate.pick",
         "title": "%cmd.simulate_pick.title%",
-        "category": "SystemVerilog Tools",
+        "category": "SV Tools",
         "icon": "$(play)"
       },
       {
         "command": "svtools.vivado.reports",
         "title": "%cmd.vivado_reports.title%",
-        "category": "SystemVerilog Tools",
+        "category": "SV Tools",
         "icon": "$(chip)"
       },
       {
         "command": "svtools.vivado.tree.refresh",
         "title": "%cmd.vivado_tree_refresh.title%",
-        "category": "SystemVerilog Tools",
+        "category": "SV Tools",
         "icon": "$(refresh)"
       },
       {
         "command": "svtools.vivado.tree.addFile",
         "title": "%cmd.vivado_tree_addFile.title%",
-        "category": "SystemVerilog Tools",
+        "category": "SV Tools",
         "icon": "$(add)",
         "enablement": "!svtools.vivado.busy"
       },
       {
         "command": "svtools.vivado.tree.removeFile",
         "title": "%cmd.vivado_tree_removeFile.title%",
-        "category": "SystemVerilog Tools",
+        "category": "SV Tools",
         "icon": "$(remove)",
         "enablement": "!svtools.vivado.busy"
       },
       {
         "command": "svtools.vivado.tree.setTopSynth",
         "title": "%cmd.vivado_tree_setTopSynth.title%",
-        "category": "SystemVerilog Tools",
+        "category": "SV Tools",
         "icon": "$(arrow-up)",
         "enablement": "!svtools.vivado.busy"
       },
       {
         "command": "svtools.vivado.tree.setTopSim",
         "title": "%cmd.vivado_tree_setTopSim.title%",
-        "category": "SystemVerilog Tools",
+        "category": "SV Tools",
         "icon": "$(arrow-up)",
         "enablement": "!svtools.vivado.busy"
       },
       {
         "command": "svtools.vivado.tree.moveToSim",
         "title": "%cmd.vivado_tree_moveToSim.title%",
-        "category": "SystemVerilog Tools",
+        "category": "SV Tools",
         "enablement": "!svtools.vivado.busy"
       },
       {
         "command": "svtools.vivado.tree.setConstraintTarget",
         "title": "%cmd.vivado_tree_setConstraintTarget.title%",
-        "category": "Vivado"
+        "category": "SV Tools"
       },
       {
         "command": "svtools.vivado.tree.moveToSources",
         "title": "%cmd.vivado_tree_moveToSources.title%",
-        "category": "SystemVerilog Tools",
+        "category": "SV Tools",
         "enablement": "!svtools.vivado.busy"
       },
       {
         "command": "svtools.vivado.tree.elaborate",
         "title": "%cmd.vivado_tree_elaborate.title%",
-        "category": "SystemVerilog Tools",
+        "category": "SV Tools",
         "icon": "$(checklist)",
         "enablement": "!svtools.vivado.busy"
       },
       {
         "command": "svtools.vivado.tree.synthesize",
         "title": "%cmd.vivado_tree_synthesize.title%",
-        "category": "SystemVerilog Tools",
+        "category": "SV Tools",
         "icon": "$(run-all)",
         "enablement": "!svtools.vivado.busy"
       },
       {
         "command": "svtools.vivado.tree.implement",
         "title": "%cmd.vivado_tree_implement.title%",
-        "category": "SystemVerilog Tools",
+        "category": "SV Tools",
         "icon": "$(debug-start)",
         "enablement": "!svtools.vivado.busy"
       },
       {
         "command": "svtools.vivado.tree.reportSynth",
         "title": "%cmd.vivado_tree_reportSynth.title%",
-        "category": "SystemVerilog Tools",
+        "category": "SV Tools",
         "icon": "$(graph)",
         "enablement": "!svtools.vivado.busy"
       },
       {
         "command": "svtools.vivado.tree.reportImpl",
         "title": "%cmd.vivado_tree_reportImpl.title%",
-        "category": "SystemVerilog Tools",
+        "category": "SV Tools",
         "icon": "$(watch)",
         "enablement": "!svtools.vivado.busy"
       },
       {
         "command": "svtools.vivado.tree.reportImplUtil",
         "title": "%cmd.vivado_tree_reportImplUtil.title%",
-        "category": "SystemVerilog Tools",
+        "category": "SV Tools",
         "icon": "$(list-tree)",
         "enablement": "!svtools.vivado.busy"
       },
       {
         "command": "svtools.vivado.tree.reportTiming",
         "title": "%cmd.vivado_tree_reportTiming.title%",
-        "category": "SystemVerilog Tools",
+        "category": "SV Tools",
         "icon": "$(watch)",
         "enablement": "!svtools.vivado.busy"
       },
       {
         "command": "svtools.vivado.tree.bitstream",
         "title": "%cmd.vivado_tree_bitstream.title%",
-        "category": "SystemVerilog Tools",
+        "category": "SV Tools",
         "icon": "$(package)",
         "enablement": "!svtools.vivado.busy"
       },
       {
         "command": "svtools.vivado.tree.quickElaborate",
         "title": "%cmd.vivado_tree_quickElaborate.title%",
-        "category": "SystemVerilog Tools",
+        "category": "SV Tools",
         "icon": "$(zap)",
         "enablement": "!svtools.vivado.busy"
       },
       {
         "command": "svtools.vivado.tree.expandAll",
         "title": "%cmd.vivado_tree_expandAll.title%",
-        "category": "SystemVerilog Tools",
+        "category": "SV Tools",
         "icon": "$(expand-all)"
       },
       {
         "command": "svtools.vivado.tree.selectProject",
         "title": "%cmd.vivado_tree_selectProject.title%",
-        "category": "SystemVerilog",
+        "category": "SV Tools",
         "icon": "$(folder-opened)",
         "enablement": "!svtools.vivado.busy"
       },
       {
         "command": "svtools.vivado.tree.stop",
         "title": "%cmd.vivado_tree_stop.title%",
-        "category": "SystemVerilog",
+        "category": "SV Tools",
         "icon": "$(debug-stop)"
       },
       {
         "command": "svtools.circuit.open",
         "title": "%cmd.circuit.open.title%",
-        "category": "SystemVerilog Tools",
+        "category": "SV Tools",
         "icon": "$(circuit-board)"
       },
       {
         "command": "svtools.circuit.fromSource",
         "title": "%cmd.circuit.fromSource.title%",
-        "category": "SystemVerilog Tools",
+        "category": "SV Tools",
         "icon": "$(circuit-board)"
       },
       {
         "command": "svtools.circuit.fromVivado",
         "title": "%cmd.circuit.fromVivado.title%",
-        "category": "SystemVerilog Tools",
+        "category": "SV Tools",
         "icon": "$(circuit-board)"
       },
       {
         "command": "svtools.circuit.stop",
         "title": "%cmd.circuit.stop.title%",
-        "category": "SystemVerilog Tools",
+        "category": "SV Tools",
         "icon": "$(circuit-board)"
       },
       {
@@ -458,13 +458,13 @@
       {
         "command": "svtools.circuit.traceDrivers",
         "title": "%cmd.circuit.traceDrivers.title%",
-        "category": "SystemVerilog Tools",
+        "category": "SV Tools",
         "icon": "$(references)"
       },
       {
         "command": "svtools.circuit.traceLoads",
         "title": "%cmd.circuit.traceLoads.title%",
-        "category": "SystemVerilog Tools",
+        "category": "SV Tools",
         "icon": "$(references)"
       },
       {
@@ -633,7 +633,11 @@
     "submenus": [
       {
         "id": "svtools.submenu",
-        "label": "SystemVerilog Tools"
+        "label": "SV Tools"
+      },
+      {
+        "id": "svtools.note.submenu",
+        "label": "%submenu.note.title%"
       }
     ],
     "menus": {
@@ -721,24 +725,9 @@
       ],
       "editor/context": [
         {
-          "command": "svtools.note.open",
-          "when": "editorLangId == verilog || editorLangId == systemverilog",
+          "submenu": "svtools.note.submenu",
+          "when": "resourceScheme == file && (editorLangId == verilog || editorLangId == systemverilog || resourceFilename =~ /\\.svnote\\.md$/)",
           "group": "svtools@16"
-        },
-        {
-          "command": "svtools.note.history",
-          "when": "editorLangId == verilog || editorLangId == systemverilog || resourceFilename =~ /\\.svnote\\.md$/",
-          "group": "svtools@17"
-        },
-        {
-          "command": "svtools.note.review",
-          "when": "resourceFilename =~ /\\.svnote\\.md$/",
-          "group": "svtools@18"
-        },
-        {
-          "command": "svtools.note.pinReview",
-          "when": "resourceScheme == file && resourceFilename =~ /\\.svnote\\.md$/",
-          "group": "svtools@19"
         },
         {
           "command": "svtools.circuit.open",
@@ -784,21 +773,43 @@
           "command": "svtools.note.linkSelection",
           "when": "resourceScheme == file && editorHasSelection && (editorLangId == verilog || editorLangId == systemverilog)",
           "group": "svtools@21"
+        }
+      ],
+      "svtools.note.submenu": [
+        {
+          "command": "svtools.note.open",
+          "when": "editorLangId == verilog || editorLangId == systemverilog",
+          "group": "1_note"
         },
         {
           "command": "svtools.note.linkBlock",
-          "when": "resourceScheme == file && (editorLangId == verilog || editorLangId == systemverilog)",
-          "group": "svtools@22"
+          "when": "editorLangId == verilog || editorLangId == systemverilog",
+          "group": "1_note@1"
+        },
+        {
+          "command": "svtools.note.history",
+          "when": "editorLangId == verilog || editorLangId == systemverilog || resourceFilename =~ /\\.svnote\\.md$/",
+          "group": "2_review"
+        },
+        {
+          "command": "svtools.note.review",
+          "when": "resourceFilename =~ /\\.svnote\\.md$/",
+          "group": "2_review@1"
+        },
+        {
+          "command": "svtools.note.pinReview",
+          "when": "resourceFilename =~ /\\.svnote\\.md$/",
+          "group": "2_review@2"
         },
         {
           "command": "svtools.note.editRich",
-          "when": "resourceScheme == file && resourceFilename =~ /.svnote.md$/",
-          "group": "svtools@23"
+          "when": "resourceFilename =~ /\\.svnote\\.md$/",
+          "group": "3_export"
         },
         {
           "command": "svtools.note.export",
-          "when": "resourceScheme == file && resourceFilename =~ /.svnote.md$/",
-          "group": "svtools@24"
+          "when": "resourceFilename =~ /\\.svnote\\.md$/",
+          "group": "3_export@1"
         }
       ],
       "svtools.submenu": [

@@ -1,4 +1,5 @@
 {
+  "submenu.note.title": "设计笔记",
   "config.title": "SystemVerilog 工具",
   "cfg.tabSize.desc": "缩进使用的空格数",
   "cfg.useTab.desc": "缩进使用制表符（Tab）",
