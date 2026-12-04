@@ -47,3 +47,21 @@ test('Note CLI 用 etag 防止写覆盖，具名块改名和搬移后仍能重�
     const refused = await cli('note', 'export', '--note', initial.id, '--out', 'rejected', '--final');
     assert.equal(refused.output.diagnostics[0].code, 'EVIDENCE_STALE');
 });
+
+test('Note CLI 接受并校验 --end 选区终点', async t => {
+    const { write, cli, ok } = await workspace(t);
+    const hdl = 'module top; logic ready; logic valid; endmodule\n';
+    await write('top.sv', hdl);
+    const start = hdl.indexOf('logic ready');
+    const end = hdl.indexOf('logic valid') + 'logic valid'.length;
+    const note = await ok('note', 'add', '--note', 'nt_range', '--file', 'top.sv', '--offset', String(start), '--end', String(end));
+    assert.ok(note.anchor.body.includes('ready'));
+    assert.ok(note.anchor.body.includes('valid'));
+    const narrowed = await ok('note', 'reanchor', '--note', note.id, '--expect', note.etag,
+        '--file', 'top.sv', '--offset', String(start), '--end', String(start + 'logic ready'.length));
+    assert.ok(narrowed.anchor.body.includes('ready'));
+    assert.equal(narrowed.anchor.body.includes('valid'), false);
+    const invalid = await cli('note', 'reanchor', '--note', note.id, '--expect', narrowed.etag,
+        '--file', 'top.sv', '--offset', String(start), '--end', '-1');
+    assert.equal(invalid.output.diagnostics[0].code, 'INVALID_ARGUMENT');
+});

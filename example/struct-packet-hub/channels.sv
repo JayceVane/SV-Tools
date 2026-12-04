@@ -1,3 +1,4 @@
+// svtools: architecture-sketch
 interface sample_link;
     logic [15:0] sample;
     logic        valid;

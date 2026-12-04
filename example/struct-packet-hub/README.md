@@ -11,6 +11,8 @@
 
 顶层有 10 个实例。其中 9 个以 `...` 表示待实现，`u_status` 已给出组合逻辑。`status_merge` 的空告警行为可直接看源码。FIFO 深度参数为 32，仲裁公平性、FIFO 满时回压和路由切换的帧边界语义仍属于后续实现与仿真验收。
 
+三个 `.sv` 文件首行的 `// svtools: architecture-sketch` 表示架构草图。VS Code 扩展会跳过这些文件的自动 Icarus lint，避免把 `...` 占位实现报成已完成 RTL 的错误；手动 lint、结构检查和导出仍可使用。开始实现 RTL 时删除该标记，再用编译和仿真验证。
+
 `adc0` 在顶层保留完整接口。封包实例使用 `sink` 视图，监测实例使用 `tap` 视图。若在顶层先将 `adc0` 限定为 `sink`，再把它接给需要 `tap` 的实例，Questa 展开和 `svtools-struct check` 都会指出 modport 不匹配。
 
 ## 复跑

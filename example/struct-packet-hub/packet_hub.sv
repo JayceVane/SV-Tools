@@ -1,3 +1,4 @@
+// svtools: architecture-sketch
 module packet_hub (
     input logic         clk,
     input logic         rst_n,

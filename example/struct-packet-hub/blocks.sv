@@ -1,3 +1,4 @@
+// svtools: architecture-sketch
 module sample_lane #(
     parameter int LANE_ID = 0
 ) (

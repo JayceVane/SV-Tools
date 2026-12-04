@@ -62,7 +62,8 @@ const help=`SV Tools headless CLI (API 1)
   note add [--note <id>] [--body <markdown>] [--topic <name>] [--file <hdl> --offset <utf16> --end <utf16>|--symbol]
   note list|search|check [--topic <name>] [--query <text>]
   note get --note <id>
-  note update|reanchor --note <id> --expect <etag> [--body <markdown>|--file <hdl> --offset <n> --end <n>|--symbol]
+  note update --note <id> --expect <etag> [--body <markdown>|--topic <name>]
+  note reanchor --note <id> --expect <etag> --file <hdl> --offset <utf16> [--end <utf16>] [--symbol]
   note export [--note <id>|--topic <name>] [--format md|html|pdf] [--out <dir>] [--final]
   wave signals --file <vcd> [--query <q>] [--scope <s>] [--role input|output|inout|internal]
               [--min-width <n>] [--max-width <n>] [--limit <n>]
@@ -93,7 +94,7 @@ Output:  JSON on stdout; --help and --version return text.
 Node.js >=22. The existing Rust formatter CLI remains available in bin/.
 `;
 function argumentsFor(argv) {
-    const strings=['workspace','config','project','fileset','file','top','iverilog','cygwin','vivado','standard','run','timeout','offset','limit','log-index','max-paths','jobs','name','dir','part','sim-top','target-fileset','depth','save','spec','format','out','title','style','detail','boundary-layout','baseline','against','clock','query','scope','role','bit','at','at-b','from','to','signal','signals','min-width','max-width','clock-edge','kind','max-values','plan','module','actor','revision','token','evidence','reason','direction','cwd'];
+    const strings=['workspace','config','project','fileset','file','top','iverilog','cygwin','vivado','standard','run','timeout','offset','end','limit','log-index','max-paths','jobs','name','dir','part','sim-top','target-fileset','depth','save','spec','format','out','title','style','detail','boundary-layout','baseline','against','clock','query','scope','role','bit','at','at-b','from','to','signal','signals','min-width','max-width','clock-edge','kind','max-values','plan','module','actor','revision','token','evidence','reason','direction','cwd'];
     const options=Object.fromEntries(strings.map(name=>[name,{type:'string'}]));
     for(const name of ['help','version','json','write','check','fold-ports','force','bitstream']) options[name]={type:'boolean'};
     for(const name of ['note','body','topic','expect','engine','browser']) options[name]={type:'string'};
@@ -108,7 +109,7 @@ function argumentsFor(argv) {
     catch(error) { fail('INVALID_ARGUMENT',error.message); }
     const input={...parsed.values};
     for(const [from,to] of [['timeout','timeoutMs'],['log-index','logIndex'],['max-paths','maxPaths'],['sim-top','simTop'],['source','sources'],['target-fileset','filesetTarget'],['clock-edge','clockEdge'],['min-width','minWidth'],['max-width','maxWidth'],['at-b','atB'],['max-values','maxValues'],['boundary-layout','boundaryLayout'],['repo-add','repoAdd'],['repo-remove','repoRemove']]) if(input[from]!==undefined) {input[to]=input[from]; delete input[from];}
-    for(const field of ['timeoutMs','offset','limit','logIndex','maxPaths','jobs','depth','maxValues','revision']) if(input[field]!==undefined) {
+    for(const field of ['timeoutMs','offset','end','limit','logIndex','maxPaths','jobs','depth','maxValues','revision']) if(input[field]!==undefined) {
         if(!/^\d+$/.test(input[field]) || !Number.isSafeInteger(Number(input[field]))) fail('INVALID_ARGUMENT',field+'必须为非负整数');
         input[field]=Number(input[field]);
     }

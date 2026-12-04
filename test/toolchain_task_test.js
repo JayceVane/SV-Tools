@@ -61,7 +61,7 @@ async function fixture(t) {
 function uri(file) { return { fsPath: file, scheme: 'file', toString: () => 'file:' + file }; }
 function document(file, text = 'module main; endmodule') {
     return { uri: uri(file), languageId: 'systemverilog', version: 1, isDirty: true, lineCount: 2,
-        getText: () => text, lineAt: line => ({ range: { start: { line }, end: { line } } }) };
+        getText: () => text, lineAt: line => ({ text: text.split('\n')[line] || '', range: { start: { line }, end: { line } } }) };
 }
 function configuration(namespace, overrides = {}) {
     return { get(name, fallback) { return Object.hasOwn(overrides, name) ? overrides[name] : defaults[namespace + '.' + name]?.default ?? fallback; } };
@@ -214,7 +214,7 @@ test('XSim 的 Error 诊断使退出码 0 的 Vivado 仿真判定失败', async 
 
 function editorHarness(f, getToolchain, options = {}) {
     const handlers = new Map(), commands = new Map(), messages = [], waves = [], bars = [], problems = new Map();
-    const doc = document(f.file), config = { lintOnOpen: false, lintOnSave: false, lintOnChange: false, ...options.config };
+    const doc = document(f.file, options.documentText), config = { lintOnOpen: false, lintOnSave: false, lintOnChange: false, ...options.config };
     const disposable = () => ({ dispose() {} });
     const channel = { append: text => messages.push(text), appendLine: text => messages.push(text), clear() { messages.length = 0; }, show() {}, dispose() {} };
     const vscode = { Uri: { file: uri }, StatusBarAlignment: { Left: 0 }, DiagnosticSeverity: { Error: 0, Warning: 1 },
@@ -241,6 +241,26 @@ function protocolToolchain(f, mode) {
     return { iverilog: process.execPath, compilePrefix: [f.driver, 'iverilog', mode],
         vvp: process.execPath, vvpPrefix: [f.driver, 'vvp', 'wave'], env: process.env, cygwinDir: null };
 }
+
+test('架构草图只跳过自动 lint，删除标记后恢复自动检查', async t => {
+    const f = await fixture(t); let probes = 0;
+    const h = editorHarness(f, async () => { probes++; return protocolToolchain(f, 'ok'); }, {
+        documentText: '// svtools: architecture-sketch\nmodule main; ... endmodule',
+        config: { lintOnOpen: true, lintOnSave: true, lintOnChange: true, lintDebounceMs: 20 }
+    });
+    try {
+        h.handlers.get('onDidSaveTextDocument')(h.doc);
+        h.handlers.get('onDidChangeTextDocument')({ document: h.doc, contentChanges: [{}] });
+        await delay(100);
+        assert.equal(probes, 0);
+        assert.equal((await h.commands.get('svtools.iverilog.lint')()).status, 'success');
+        assert.equal(probes, 1);
+        h.doc.lineAt = line => ({ text: line === 0 ? 'module main; endmodule' : '' });
+        h.doc.version++;
+        h.handlers.get('onDidChangeTextDocument')({ document: h.doc, contentChanges: [{}] });
+        await waitFor(() => probes === 2);
+    } finally { await h.api.dispose(); }
+});
 
 test('编辑器 xvlog 单文件检查传入工程头文件目录，显式 include 路径优先', async t => {
     const f = await fixture(t), headerDir = path.join(f.root, 'rtl', 'ip headers'), explicit = path.join(f.root, 'overrides');
