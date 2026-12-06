@@ -298,25 +298,27 @@
         const row = node('tr');
         const slave = slaveOf(segmentLabel(segment), spaces);
         const offset = hexNumber(segment.offset), range = hexNumber(segment.range);
+        row.append(node('td', slave ? spaceParent(slave.space.id) || '—' : '—'));
         row.append(node('td', slave ? slave.space.id : '—'));
-        row.append(node('td', segmentLabel(segment)));
+        const name = node('td', segmentLabel(segment));
+        name.title = slave ? slave.segment.id : segment.id;
+        row.append(name);
         row.append(addressInput(space, segment, 'offset'));
         row.append(addressInput(space, segment, 'range'));
         const width = String(segment.offset || '').replace(/^0x/i, '').length;
         row.append(node('td', offset !== undefined && range !== undefined && range > 0n ? hexText(offset + range - 1n, width) : '—', 'addr-number'));
-        row.append(node('td', slave ? slave.segment.id : '', 'muted'));
         row.append(node('td'));
         return row;
     }
     function unmappedRow(space, segment) {
         const row = node('tr', undefined, 'addr-unmapped');
-        row.append(node('td', '—'));
+        row.append(node('td', spaceParent(space.id) || '—'));
         row.append(node('td', space.id));
         row.append(node('td', segmentLabel(segment)));
         const range = hexNumber(segment.range);
-        const hint = node('td', range ? sizeText(range) : '', 'muted');
-        hint.colSpan = 3;
-        row.append(hint);
+        row.append(node('td', '—', 'muted'));
+        row.append(node('td', range ? sizeText(range) : '—', 'muted'));
+        row.append(node('td', '—', 'muted'));
         const action = node('button', '映射…');
         action.type = 'button';
         action.disabled = busy || preview;
