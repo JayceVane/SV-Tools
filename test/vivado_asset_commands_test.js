@@ -22,10 +22,12 @@ async function harness(t) {
     await fs.writeFile(xpr, '<Project><FileSets><FileSet Name="sources_1" Type="DesignSrcs">' +
         [ipFile, bdFile].map(file => '<File Path="' + file.replaceAll('\\', '/') + '"/>').join('') + '</FileSet></FileSets></Project>');
     const panels = [], commands = new Map(), calls = [], errors = [], messages = [];
-    let width = '1', cellValue = '1', selectedProject = xpr;
+    let width = '1', cellValue = '1', offset = '0x40000000', selectedProject = xpr;
     const ipRows = () => [['ip', 'fixed', 'xilinx.com:ip:xlconstant:1.1', '0', '', '0', 'instantiation_template'],
         ['parameter', 'CONFIG.CONST_WIDTH', width], ['parameter', 'CONFIG.CONST_VAL', '1']];
-    const bdRows = () => [['cell', '/const_0', 'ip', 'xilinx.com:ip:xlconstant:1.1'], ['pin', '/const_0/dout', 'O', 'data', '0', '0']];
+    const bdRows = () => [['cell', '/const_0', 'ip', 'xilinx.com:ip:xlconstant:1.1'], ['pin', '/const_0/dout', 'O', 'data', '0', '0'],
+        ['address_space', '/S_AXI', '0x100000000', 'port', '/S_AXI', 'Slave'],
+        ['address', '/S_AXI', '/S_AXI/SEG_gpio_Reg', 'SEG_gpio_Reg', offset, '0x10000']];
     const vscode = { Uri: { file: uri, joinPath: (base, ...parts) => uri(path.join(base.fsPath, ...parts)) }, ViewColumn: { Active: 1 },
         window: { showQuickPick: async choices => choices.find(item => item.file === bdFile) || choices[0],
             showInputBox: async options => options.value, showWarningMessage: async () => undefined,
@@ -55,6 +57,7 @@ async function harness(t) {
             if (name === 'ip_configure.tcl') { width = '4'; await fs.writeFile(ipFile, 'width=4'); rows = ipRows(); }
             if (name === 'ip_template.tcl') { await fs.writeFile(path.join(root, 'template.veo'), 'fixed u_fixed();'); rows = [['artifact', 'template.veo']]; }
             if (name === 'bd_read.tcl') rows = bdRows();
+            if (name === 'bd_address_set.tcl') { offset = '0x40010000'; rows = bdRows(); }
             if (name === 'bd_read_config.tcl') rows = [['parameter', 'CONFIG.CONST_VAL', cellValue]];
             if (name === 'bd_set_config.tcl') {
                 cellValue = '0'; await fs.writeFile(bdFile, 'value=0');
@@ -119,4 +122,20 @@ test('导出产物只接受任务目录内的指定类型文件', () => {
     const result = { directory: '/task', rows: [['artifact', 'template.veo']] };
     assert.equal(artifact(result, /\.veo$/u), path.join('/task', 'template.veo'));
     assert.throws(() => artifact({ ...result, rows: [['artifact', '../template.veo']] }, /\.veo$/u), /有效的产物/u);
+});
+
+test('非法地址编辑明确提示并恢复原值，随后仍能提交合法地址', async t => {
+    const h = await harness(t);
+    await h.commands.get('svtools.vivado.assets.bd')({ nodeData: { xpr: h.xpr, file: h.bdFile, fileset: 'sources_1' } });
+    const block = h.panels[0]; await block.receive({ action: 'ready' });
+    const original = block.latest('snapshot');
+    await block.receive({ action: 'address-edit', revision: original.revision,
+        space: '/S_AXI', segment: '/S_AXI/SEG_gpio_Reg', offset: 'not-an-address', range: '0x10000' });
+    const rejected = block.latest('snapshot');
+    assert.match(rejected.message, /十六进制.*已保留原值/u);
+    assert.equal(rejected.model.spaces[0].segments[0].offset, '0x40000000');
+    assert.equal(h.calls.includes('bd_address_set.tcl'), false);
+    await block.receive({ action: 'address-edit', revision: rejected.revision,
+        space: '/S_AXI', segment: '/S_AXI/SEG_gpio_Reg', offset: '0x40010000', range: '0x10000' });
+    assert.equal(block.latest('snapshot').model.spaces[0].segments[0].offset, '0x40010000');
 });

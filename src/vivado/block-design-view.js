@@ -222,6 +222,10 @@ function openBlockDesignPanels(context, vscode, invoke) {
                 return;
             }
             if (busy || !state?.model || state.preview || message.revision !== revision) return;
+            if (message.action === 'address-edit' && (!hexAddress(message.offset) || !hexAddress(message.range))) {
+                await replace(state, '偏移地址和范围须为 0x 前缀的十六进制数（最多 64 位），已保留原值。');
+                return;
+            }
             const selection = resolveSelection(state.model, message);
             if (!selection) return;
             busy = true;
