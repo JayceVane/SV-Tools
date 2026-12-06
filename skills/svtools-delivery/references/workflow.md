@@ -19,6 +19,8 @@
 
 交付物口径见 `../SKILL.md`；架构建模与报告包细则见 `svtools-design`，波形与 Vivado 证据来源见对应 Skill。
 
+参数矩阵、专项证据、DV 准备和子系统/工程验收采用[验证矩阵与自动收据](verification.md)的扩展契约。先明确交付层次，再建立对应任务；下面的单模块例子保留最小用法。
+
 ## 1. 先固定架构契约
 
 创建 `spec.json`，为需求、模块分配稳定 ID。将下例职责、参数、源文件和信号改成实际工程内容。`sources` 包含所有影响模块结果的 RTL、头文件、初始化数据、约束等；这里只核对显式清单，不推断完整依赖。
@@ -138,6 +140,8 @@ if ($LASTEXITCODE -ne 0) { throw ($deltaJson -join "`n") }
 3. 用第 2 节的 `design evidence` 预检，再由验证侧 `design submit`。主 Agent 根据原始日志、独立期望和瞬态处置执行 `design review`。交付前用 `design tasks` 核对受影响模块的 `designCurrent=true` 和 `verification=accepted`，再核对五份交付物、架构绑定和原始证据是否指向同一候选。归档时同时列出需求、用例、报告和运行目录。
 
 仓库内可运行 `node scripts/verify-design-workflow.cjs --iverilog <bin>`，查看实际 Icarus 编译、功能用例、ΔCycle 收据、注错失败、修复复验和输入变化失效的完整记录。
+
+新计划可用绑定候选的 `simulate --module --configuration --parameter --seed` 自动生成编译/仿真收据，矩阵汇总和原始用例文件格式见[自动收据](verification.md#从实际仿真取得自动收据)。手工适配外部工具时也须提供相同身份和配置，不重写实际结果。
 
 ## 4. 当前性与信任范围
 

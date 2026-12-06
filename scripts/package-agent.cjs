@@ -66,7 +66,9 @@ async function packageAgent(vsix, output) {
         const repositoryLink = `](../${cliReference})`;
         assert.ok(tracked.includes(cliReference) && quickStart.includes(repositoryLink), '便携包 README 缺少 CLI 参考或链接');
         // 快速入门从 docs/ 移到 ZIP 根目录，CLI 参考链接也要从根目录解析。
-        zip.addBuffer(Buffer.from(quickStart.replace(repositoryLink, `](${cliReference})`)), 'README.md');
+        assert.ok(quickStart.startsWith('# SV Tools Agent ' + identity.version + '\n') || quickStart.startsWith('# SV Tools Agent ' + identity.version + '\r\n'), 'Agent 快速入门版本与候选包不一致');
+        for (const match of quickStart.matchAll(/\]\(\.\.\/(skills\/[^)]+)\)/g)) assert.ok(tracked.includes(match[1]), 'README 引用未分发的技能文档：' + match[1]);
+        zip.addBuffer(Buffer.from(quickStart.replaceAll('](../skills/', '](skills/')), 'README.md');
         zip.addBuffer(Buffer.from(JSON.stringify({ schemaVersion: 1, target: 'win32-x64', ...identity }, null, 2) + '\n'), 'RELEASE.json');
         const write = pipeline(zip.outputStream, fs.createWriteStream(archive, { flags: 'wx' }));
         zip.end();

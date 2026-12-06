@@ -25,6 +25,10 @@ description: RTL 设计/验证交付规范：设计与验证职责分离、需�
 
 采用架构计划和 Agent 交接时，先按[架构版本交接](references/workflow.md#架构版本交接)将模块的架构基线纳入候选输入，再按[从仿真到交付](references/workflow.md#从仿真到交付)完成运行、取证、复核和归档。用 `design plan/tasks/claim/submit/return/review/evidence` 管理状态和当前性，插件设计进展只读展示相同记录。功能结论由主 Agent 依据独立检查和原始产物复核。
 
+## 验证矩阵与分层验收
+
+任务包含参数/种子回归、CDC/RDC、提前开展 DV 或集成验收时，读取[验证矩阵与自动收据](references/verification.md)。将必跑用例、实际检查次数和场景计数门槛纳入 `verificationPlan`；用绑定候选的 `simulate` 自动收据，逐项核对配置与原始结果。`verification-plan` 领取支持 DV 准备与 RTL 并行；模块、子系统及工程验收分别登记，不能用模块全通过代替集成验证。缺工具或专项报告不完整仍为未完成。
+
 ## M5 联合验收
 
 分批步骤与通过条件见[交付细则的 M5 节](references/delivery.md#m5-联合验收)：简单同步模块 → 参数化 FIFO/多时钟 → 真实 Vivado 工程对照，要求注入缺陷被发现、修复后按原规则复验。MCP 和自动多 Agent 编排不是前提。

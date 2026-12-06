@@ -105,6 +105,14 @@ test('CLI 命令索引和专题引用均指向随 Agent 分发的文件', async 
     for (const file of referenceFiles) assert(path.relative(SKILLS, file) && !path.relative(SKILLS, file).startsWith('..'), '索引链接超出技能目录：' + file);
 });
 
+test('Agent 快速入门版本与发行一致，包内学习入口不依赖旧版在线文档',async()=>{
+    const manifest=require('../package.json'),file=path.join(ROOT,'docs/AGENT_QUICKSTART.md'),doc=await fs.readFile(file,'utf8');
+    assert.equal(doc.split(/\r?\n/u)[0],'# SV Tools Agent '+manifest.version);
+    const links=relativeLinks(file,doc);assert(links.length>=4);
+    for(const link of links){assert(link.startsWith(SKILLS+path.sep));assert((await fs.stat(link)).isFile());}
+    assert(!/blob\/v4\.2\./u.test(doc));
+});
+
 test('doctor.capabilities 覆盖 --help 暴露的命令族', async () => {
     const help = execFileSync(process.execPath, [path.join(ROOT, 'src', 'cli', 'main.js'), '--help'], { cwd: ROOT, encoding: 'utf8' });
     const families = new Set([...help.matchAll(/^ {2}([a-z][a-z-]*)(?:[ .]|$)/gmu)].map(match => match[1]));

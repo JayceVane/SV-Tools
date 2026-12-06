@@ -26,6 +26,7 @@ const help=`SV Tools headless CLI (API 1)
   lint [--file <path>] [--top <module>] [--engine iverilog|xvlog]
   simulate --file <tb> --top <tb> [--engine iverilog|xsim] [--source <file>...]
            [--include <dir>...] [--define <name[=value]>...] [--standard <std>] [--out <dir>]
+           [--parameter <TB_PARAMETER=value>...] [--seed <uint32>] [--module <id> --configuration <id> --case-results cases.json]
   elaborate --file <hdl> [--top <module>]
   vivado status
   vivado report timing|utilization|drc|power [--run <id>]
@@ -50,7 +51,7 @@ const help=`SV Tools headless CLI (API 1)
   design tasks [--plan <file>]
   design plan-report [--plan <file>] [--out <file.md>] [--force]
   design claim|submit|return|review --module <id> --actor <name> --revision <n>
-       [--role design|verification] [--token <claim-token>] [--evidence <file>] [--reason <text>]
+       [--role design|verification|verification-plan] [--token <claim-token>] [--evidence <file>] [--reason <text>]
   design evidence --module <id> --evidence <file>
   design scaffold --spec <json|file> [--out <dir>] [--force]
   design export --workspace <virtual-sv-dir> --top <module> [--format html|pdf] [--out <file>] [--browser <exe>]
@@ -100,6 +101,8 @@ function argumentsFor(argv) {
     for(const name of ['note','body','topic','expect','engine','browser']) options[name]={type:'string'};
     for(const name of ['severity','vlnv','target','language']) options[name]={type:'string'};
     options.copy={type:'boolean'};
+    for(const name of ['seed','configuration','case-results'])options[name]={type:'string'};
+    options.parameter={type:'string',multiple:true};
     for(const name of ['symbol','final']) options[name]={type:'boolean'};
     options.include={type:'string',multiple:true}; options.define={type:'string',multiple:true}; options.source={type:'string',multiple:true};
     options['bundle-name']={type:'string',multiple:true}; options.where={type:'string',multiple:true};
@@ -115,6 +118,7 @@ function argumentsFor(argv) {
     }
     if(input.include) {input.includeDirs=input.include;delete input.include;}
     if(input.define) {input.defines=input.define;delete input.define;}
+    if(input['case-results']!==undefined){input.caseResults=input['case-results'];delete input['case-results'];}
     if(input['fold-ports']!==undefined) {input.foldPorts=input['fold-ports'];delete input['fold-ports'];}
     // --format 是导出图像格式；配置层的 format（格式化选项对象）是另一个命名空间，进服务前改名避免冲突。
     if(input.format!==undefined) {input.imageFormat=input.format;delete input.format;}

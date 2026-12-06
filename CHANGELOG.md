@@ -4,6 +4,9 @@ All notable changes to the SystemVerilog VSCode Extension will be documented in 
 
 ## [4.3.0] - 2026-11-29
 
+- Agent 验证计划支持参数/种子矩阵、必跑用例和实际检查/场景计数；仿真自动生成绑定候选的运行清单与收据，专项报告核对范围、输入及问题处置。
+- DV 准备支持与 RTL 独立领取和并行交接；模块、子系统及工程验收分层登记，旧核验记录升级后重新预检与复核。
+
 - 设计笔记支持源码锚点、富文本编辑、版本记录及 Markdown/HTML/PDF 导出；设计讲解联动规则、源码、运行证据与波形。
 - 独立结构前端支持 interface/modport 架构检查、图文报告与实现桩，交付 Skill 明确架构版本、RTL 候选和验证证据的交接。
 - 改进架构图、接口详情、时钟复位视图及 Vivado 工程概览与资产操作。

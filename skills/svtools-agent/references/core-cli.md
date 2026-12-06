@@ -78,6 +78,8 @@ node src/cli/main.js circuit trace --workspace D:/project --file src/top.sv --to
 
 `elaborate` 只做 xvlog + xelab 的静态详细化，没有快速/完整之分：编辑器里的「顶层详细化」与「详细化」在 CLI 是同一条命令。`rtl` 复用扩展的原生生成器（需要 `bin/svtools.<platform>.node`），默认不修改源码，只有 `--out` 才写文件。`rtl instantiate|testbench` 对接口端口（`axis_if.master m`、`axis_if.slave s`）按 modport 和实例实参展开成员，实例模板保留接口类型与 modport 注释，测试台为接口端口写“实例化接口后连接”的 TODO 而不声明非法的 `logic axis_if.*`；方向由 modport 决定，`input axis_if.slave s` 是不合法声明（Vivado 报 `VRFC 10-8369`），未知 modport 不猜方向。数组、用户类型或类型参数无法忠实表示时返回 `GENERATE_FAILED` 或明确报错，不静默省略端口；原生模块缺失返回 `NATIVE_ENGINE_UNAVAILABLE`。`circuit trace` 用静态 RTL 网表追踪顶层模块内信号的 drivers/loads，输出 `nets/cells/selections/boundaries`；子模块内部信号需要层次路径，当前只解析顶层模块，解析失败返回 `CIRCUIT_PARSE_FAILED`，信号不存在返回 `SIGNAL_NOT_FOUND`。
 
+绑定验证候选时可用 `simulate --module <id> --configuration <id> --parameter <TB参数=值> --seed <uint32> --case-results cases.json`。`--parameter` 可重复，只覆盖 TB 顶层参数；TB 须向 DUT 传递参数，并读取 `SVTOOLS_SEED` plusarg。返回 `runManifest` 和 `receipts.compile/simulation`，记录实际配置、阶段命令、日志及原始用例/波形身份。绑定模式还核对计划用例及场景计数；缺少有效结果或断言失败返回 `SIM_FAILED`。运行前后输入变化返回 `CONTEXT_CHANGED`。完整格式和矩阵汇总见[验证契约](../../svtools-delivery/references/verification.md)。
+
 ## 后台任务
 
 ```powershell

@@ -64,6 +64,7 @@
             const item=document.createElement('span');item.textContent=label+' '+value;totals.append(item);
         }
         tree.append(totals);
+        if(progress.acceptance){const scope=document.createElement('div');scope.className='progress-note';const levels={module:'模块',subsystem:'子系统',system:'工程'};scope.textContent='验收范围：'+levels[progress.acceptance.level]+' · '+(progress.acceptance.ready?'当前证据已核验':'仍有任务待完成');tree.append(scope);}
         const stages={planned:'待开始',designing:'设计中','design-submitted':'设计已提交',verifying:'验证中','verification-submitted':'待核验','verification-failed':'验证失败',returned:'已退回',accepted:'已核验'};
         const verification={not_run:'尚未验证',submitted:'证据待核验',failed:'验证失败',stale:'证据待复验',accepted:'证据核验通过'};
         for(const module of progress.modules){
@@ -77,6 +78,7 @@
             const fields=[['职责',module.responsibility],['模块 ID',module.id],['设计',module.designCurrent?'候选输入当前':module.candidateId?'候选已过期':'尚未提交'],['验证',verification[module.verification]||module.verification],
                 ['负责人',module.owner?module.owner.actor+' / '+module.owner.role:'未领取'],['设计 / 验证',String(module.designActor||'—')+' / '+String(module.verificationActor||'—')],
                 ['需求',module.requirements.join(', ')],['依赖',module.blockedBy.length?'等待 '+module.blockedBy.join(', '):'开工条件满足'],['说明',module.reason||'—']];
+            if(module.verificationPlan)fields.push(['验证准备',({not_run:'尚未提交',claimed:'准备中',submitted:'准备输入当前',stale:'准备输入已过期'})[module.preparation]||'尚未提交'],['准备负责人',module.preparationOwner||module.preparationActor||'—']);
             for(const [label,value] of fields){const row=document.createElement('div');row.textContent=label+'：'+value;content.append(row);}
             for(const reference of module.references||[]){const button=document.createElement('button');button.className='progress-link';button.textContent=reference.label;button.addEventListener('click',()=>send('openProgress',{linkId:reference.id}));content.append(button);}
             card.append(content);tree.append(card);
