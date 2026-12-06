@@ -9,3 +9,5 @@
 真实 Icarus 与 XSim 2022.1.2 复验覆盖 WIDTH=8/16、种子、完整证据预检、错误配置提前拒绝和注错失败。XSim 的版本查询会生成默认 xvlog.log，曾与 wx 创建的编译捕获日志冲突；版本探测现放独立目录。XSim 在非默认参数下将层级写为 `tb(WIDTH=16)`，配置需声明准确的 deltaSignals，不能静默去掉后缀匹配。
 
 回归位于 `test/workflow_verification_test.js`。运行 `node --test test/workflow_verification_test.js`；真实 XSim 项用 `SVTOOLS_TEST_XSIM_DIR` 指定安装 bin。原始本轮真实工具输出保存在 `bin/workflow-real-tools-test.log`，10 项通过、0 失败。
+
+安装包复验还发现 Windows 宿主辅助脚本在测试报告生成、Code 主进程退出后仍等待：`Start-Process -Wait` 包含派生进程，编辑器服务可能继续驻留。改为显式等待主进程并设 180 秒超时后，两份报告（8+6 项）正常完成，脚本退出 0。只清理本轮测试的旧等待进程，不结束用户窗口。

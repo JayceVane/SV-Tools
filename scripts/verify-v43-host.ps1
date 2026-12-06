@@ -30,8 +30,15 @@ try {
         $arguments = @('--new-window','--disable-extensions','--disable-workspace-trust','--skip-welcome','--skip-release-notes',
             ('--user-data-dir="' + $profile + '"'),('--extensions-dir="' + $extensions + '"'),
             ('--extensionDevelopmentPath="' + $extension + '"'),('--extensionTestsPath="' + $testFile + '"'),('"' + $workspace + '"'))
-        $process = Start-Process -FilePath $code -ArgumentList $arguments -WindowStyle Hidden -PassThru -Wait `
+        $process = Start-Process -FilePath $code -ArgumentList $arguments -WindowStyle Hidden -PassThru `
             -RedirectStandardOutput (Join-Path $root 'stdout.log') -RedirectStandardError (Join-Path $root 'stderr.log')
+        # Start-Process -Wait 还等待编辑器派生服务；测试入口已退出后它们可能继续驻留。
+        if (-not $process.WaitForExit(180000)) {
+            $process.Kill($true)
+            throw "宿主验收超时：$($case.name)，日志 $root"
+        }
+        $process.WaitForExit()
+        $process.Refresh()
         if ($process.ExitCode -ne 0) {
             Get-Content -LiteralPath (Join-Path $root 'stdout.log') -Tail 30
             Get-Content -LiteralPath (Join-Path $root 'stderr.log') -Tail 15

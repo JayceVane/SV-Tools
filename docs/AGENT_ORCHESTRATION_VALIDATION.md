@@ -16,6 +16,8 @@
 1. 完整打包回归的测试阶段：Node 合计 1,398 通过、19 按条件跳过、0 失败；Golden 46 次检查通过；JS 语法检查 466 文件通过。日志 `bin/package-agent-workflow.log`。
 2. 真实 Icarus 与 Vivado XSim 2022.1.2 专项：10 项通过、0 失败。两种引擎均应用 WIDTH=8/16 与不同种子，生成原始用例及波形，完整证据预检通过；错误配置在运行前拒绝，注错返回失败。Icarus 另验证输入在运行中变化及提前取消。日志 `bin/workflow-real-tools-test.log`。
 3. 五份 Skill 均通过 skill-creator quick_validate；文档契约覆盖链接、锚点、命令和入门版本。
+4. 最终 VSIX 649 个归档条目，通过源码一致性校验；同源 Agent ZIP 解包后执行工作流回归，9 通过、1 条件跳过、0 失败（XSim 已由上面的真实工具专项独立覆盖）。便携包 README 版本和本地链接通过检查。
+5. 独立安装的 VSIX 在 VS Code 1.149.0 中完成设计笔记 8 项、发布编辑器 6 项检查，宿主脚本退出 0。原脚本的 Start-Process -Wait 会等待已退出测试入口的派生服务；现只等待主进程并设置超时。最新报告在 `bin/candidate-9aefe9c/host-root-wait/{design-notes,release}/host-report.json`，Agent 解包回归日志为 `bin/agent-runtime-9aefe9c.log`。
 
 复跑：
 
