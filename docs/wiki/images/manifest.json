@@ -1,7 +1,17 @@
 {
   "version": "4.3.0-candidate",
-  "method": "4.3 图片来自真实 VS Code 扩展开发宿主的完整窗口；4.1/4.0 图片来自真实 Webview 与公开验收夹具。均未用生成图片替代界面。",
+  "method": "4.3 图片来自真实 VS Code 扩展开发宿主或独立安装的候选 VSIX 完整窗口；4.1/4.0 图片来自真实 Webview 与公开验收夹具。均未用生成图片替代界面。",
   "images": [
+    {
+      "file": "vivado-address-editor-4.3-installed.jpg",
+      "version": "4.3.0-candidate",
+      "caption": "已安装候选包中的 Vivado 地址编辑器，Cell 与地址字段逐列对齐",
+      "fixture": "scripts/prepare-vivado-assets-ui.cjs 创建的独立工程；design_axi",
+      "width": 1442,
+      "height": 901,
+      "bytes": 91146,
+      "sha256": "213b479368f382c6b1ce83c840f787cf440509f5d062f83213eaf539990fc135"
+    },
     {
       "file": "architecture-overview-4.3-host.jpg",
       "version": "4.3.0-candidate",

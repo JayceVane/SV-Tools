@@ -17,6 +17,12 @@
 
 这些图展示候选版行为，不表示 4.2.1 安装版已有对应入口。截图中可见的 VS Code 提示或源码诊断属于演示宿主当时状态；请以页面中的架构、笔记和复核内容为准。文件名、尺寸、SHA-256 和来源见[截图清单](https://raw.githubusercontent.com/wiki/JayceVane/SV-Tools/images/manifest.json)。
 
+### 4.3 地址编辑器：已安装候选包
+
+[![Cell、从设备接口与可编辑地址字段](https://raw.githubusercontent.com/wiki/JayceVane/SV-Tools/images/vivado-address-editor-4.3-installed.jpg)](https://raw.githubusercontent.com/wiki/JayceVane/SV-Tools/images/vivado-address-editor-4.3-installed.jpg)
+
+这张图来自实际安装的 VSIX，使用独立创建的 Vivado `design_axi` 工程。按表头从左到右可找到 `/gpio`、`/gpio/S_AXI`、映射段名以及偏移和范围输入框；填写位置与表头一一对应。操作步骤见[地址编辑器](https://github.com/JayceVane/SV-Tools/wiki/Vivado#地址编辑器43)。
+
 ## 4.1 正式版：工程、波形与电路
 
 以下前五张图来自 **4.1.0 的真实 Webview**，使用公开 RTL / VCD 夹具，覆盖工程管理、波形、电路、信号追踪和图片导出。圆圈数字是指南标注，对照图下操作表使用；它们不是插件控件。

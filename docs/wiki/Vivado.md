@@ -81,7 +81,11 @@ IP 实例的「配置参数」会打开与 Vivado「Re-customize IP」同构的�
 
 ## 地址编辑器（4.3）
 
-Block Design 页面顶部有 **Diagram** 和 **Address Editor** 两个标签。地址编辑器按主地址空间分组列出已映射的从设备段，显示从设备接口、基地址名称、偏移地址、范围与最高地址；外部主设备与内部主设备分开显示。未映射的从设备段单独列出。
+Block Design 页面顶部有 **Diagram** 和 **Address Editor** 两个标签。地址编辑器按主地址空间分组列出已映射的从设备段，显示 Cell、从设备接口、基地址名称、偏移地址、范围与最高地址；外部主设备与内部主设备分开显示。未映射的从设备段单独列出，已知容量显示在“范围”列。
+
+[![4.3 安装版地址编辑器：表头与数据逐列对应](https://raw.githubusercontent.com/wiki/JayceVane/SV-Tools/images/vivado-address-editor-4.3-installed.jpg)](https://raw.githubusercontent.com/wiki/JayceVane/SV-Tools/images/vivado-address-editor-4.3-installed.jpg)
+
+上图来自真实安装的 4.3 候选包与 Vivado 验收工程。先找到 `/gpio` 这一行：`/gpio/S_AXI` 是从设备接口，`SEG_gpio_Reg` 是映射段名；修改“偏移地址”下的 `0x40010000`，或“范围”下的 `0x00010000`。右边的最高地址由偏移和范围计算，不需要手填。
 
 偏移地址和范围可以在表格中直接修改，由 Vivado 按主设备 aperture 校验；越界或格式错误会保留原值并显示具体原因。**自动分配地址** 对未映射段执行 `assign_bd_address`；未映射列表中的 **映射…** 可指定目标主地址空间、偏移和范围后建立映射。地址由 Vivado 读取和写入，页面只接收结构化结果，写入后重新读取设计。
 
