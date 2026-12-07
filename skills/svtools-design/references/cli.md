@@ -3,7 +3,7 @@
 - [design export](#design-export)
 - [design arch](#design-arch)
 - [design scaffold](#design-scaffold)
-- [design render 与预算](#design-render-与预算)
+- [design render](#design-render)
 - [design check](#design-check)
 - [design diff](#design-diff)
 - [design report](#design-report)
@@ -16,8 +16,8 @@
 先按[建模与核验约定](architecture.md)建立独立的伪 SystemVerilog 工作区。新设计和事后报告使用同一个导出命令。
 
 ```powershell
-node <svtools-root>/src/cli/main.js design export --workspace <architecture-workspace> --top architecture_top --format html --out architecture.html
-node <svtools-root>/src/cli/main.js design export --workspace <architecture-workspace> --top architecture_top --format pdf --out architecture.pdf
+svtools-agent design export --workspace <architecture-workspace> --top architecture_top --format html --out architecture.html
+svtools-agent design export --workspace <architecture-workspace> --top architecture_top --format pdf --out architecture.pdf
 ```
 
 `design export` 由 `doctor` 声明。它使用与架构查看器相同的 struct 结构模型、布局与导出逻辑。复杂模块默认使用简图，简单模块默认显示完整连线。输出有目录、子模块章节、模块端口图、接口定义及成员方向。Vivado XPR 工程用于取证，导出的输入是单独的伪 SV 工作区。
@@ -31,34 +31,30 @@ JSON 返回 `data.chapterCount`、`data.interfaceCount`、结构快照 `data.rev
 ### design arch
 
 ```powershell
-node src/cli/main.js design arch --workspace D:/project --top top
-node src/cli/main.js design arch --workspace D:/project --top top --depth 1 --save arch-1
+svtools-agent design arch --workspace D:/project --top top
+svtools-agent design arch --workspace D:/project --top top --depth 1 --save arch-1
 ```
 
-`design arch` 从已捕获文本建立隔离快照，字面量 include 改写到快照，源码位置映射回原文件；CLI 在返回/导出前复查上下文，变更时返回 `CONTEXT_CHANGED`。宏 include 返回 `UNSUPPORTED_INCLUDE`；未捕获的初始化数据不从实时工程补读。Yosys 路径链接空模块，依次执行 `read_verilog -sv`、`hierarchy -top <top>`、`proc`、`memory_collect`、`write_json`。Yosys 保留未连接的实例。图按顶层实例和边界端口组织，省略顶层运算和存储产生的内部单元。实例盒位宽以参数覆盖后的连接为准，模块接口表保留声明默认值。
+`design arch` 从已捕获文本建立隔离快照，字面量 include 改写到快照，源码位置映射回原文件；CLI 在返回/导出前复查上下文，变更时返回 `CONTEXT_CHANGED`。宏 include 返回 `UNSUPPORTED_INCLUDE`；未捕获的初始化数据不从实时工程补读。Yosys 路径保留空模块。Yosys 保留未连接的实例。图按顶层实例和边界端口组织，省略顶层运算和存储产生的内部单元。实例盒位宽以参数覆盖后的连接为准，模块接口表保留声明默认值。
 
 工程中存在 SV `interface` 或实现省略符 `...` 时，架构命令选用结构前端。`--engine struct` 和 `--engine yosys` 可以显式选择。结构模型保留 `interface/modport` 的声明成员和方向，图上把接口呈现为共享总线。复杂表达式和模板实例需要结合诊断。结构输出供架构设计和审阅使用。
 
 ```powershell
-node src/cli/main.js struct parse --file rtl/top.sv
-node src/cli/main.js design arch --top top --engine struct --save before
-node src/cli/main.js design render --top top --engine struct --format svg
-node src/cli/main.js design check --top top --engine struct
-node src/cli/main.js design lower --file rtl/top.sv
-node src/cli/main.js design diff --top top --baseline before
+svtools-agent struct parse --file rtl/top.sv
+svtools-agent design arch --top top --engine struct --save before
+svtools-agent design render --top top --engine struct --format svg
+svtools-agent design check --top top --engine struct
+svtools-agent design lower --file rtl/top.sv
+svtools-agent design diff --top top --baseline before
 ```
 
-`data` 关键字段：
+`data` 按当前任务读取以下字段，不把成功生成等同于结构通过：
 
-- `schemaVersion`、`stage`（`source`）、`top{name,moduleId,file}`、`designId`、`modelSha256`（=`archSha256` 的明确映射）、`archSha256`、`contextRevision`、`sourceFiles[]{path,sha256}`（工作区源码/头文件的内容身份）；
-- `modules[]`：架构用到的模块接口表，`id`、`name`（`$paramod\...` 还原为基础模块名+参数摘要）、`file`、`blackbox`、`empty`、`blackboxSource`（`yosys`|`structure`）、`parameters`、`ports[]{name,direction,width,source}`、`bundles[]`；
-- `instances[]`：顶层实例表，`name`、`module`、`moduleId`、`implementation`（`blackbox`|`collapsed`）、`empty`、`blackboxSource`（`yosys`|`structure`）、`status`（`resolved`|`unresolved`）、`ports[]`、`bundles[]`、`source`；`implementation=blackbox` 既包括 Yosys blackbox 属性，也包括结构空模块（无 cells/processes/memories 且端口无别名/常量驱动，如 packed struct 端口的骨架模块），后者 `blackboxSource=structure`；纯 alias（`assign y=a`）、常量 assign、含 assign 表达式/always_ff 等逻辑的模块为 `collapsed`；
-- `bundles[]`（模块/实例均含，additive，端口事实不变；**仅 opt-in 渲染使用**）：`name`、`prefix`、`direction`（`input`|`output`|`inout`）、`bits`、`members[]{name,width,direction}`。按端口名第一个 `_` 前的 token 建桶（如 `m`、`s0`、`s`、`ddr`），桶内先算公共前缀（去掉末尾 `_`）；**仅当前缀比桶键更长，或前缀与桶键等长且桶键长度≥2 时折叠**，否则桶内成员逐一保留为单成员端口（成员守恒）。因此 `m_axi_araddr`/`m_axi_rdata` 折叠为 `m_axi`，同桶的 `m_valid` 单独成束；`s0_*`/`m0_*`/`ddr_*` 正常折叠；单字母桶 `s_awaddr`/`s_wdata`（key=`s`，前缀=`s`）不折叠。成员方向混合时 `direction="inout"`；`clk_*`/`rst_*` 等时钟复位端口保持独立单成员，避免 `clk_sys`/`clk_pix` 误合并；
-- `interfaces[]`：架构接口束，`id`、`from{kind,name}`、`to{kind,name}`、`direction`（`forward`|`bidirectional`|`connection`）、`bits`、`label`、`signals[]{name,width,direction}`、`fromPorts[]`/`toPorts[]`（端点实际端口名）。`connection` 表示共享网络相连，布局起点不代表电气驱动方向，其成员方向为 `unknown`，`bindings[]` 保存实际端口连接。已知方向的实例连接先合并双向对，再合并同源端口集合相同的扇出接口（`to.name` 用 `+` 连接多个实例）；实例↔边界按顶层端口前缀（如 `uart*`、`spi*`、`vin*`）聚合，`clk_in`/`rst_n_in`/`gpio` 等保留为独立束。`label` 优先取时钟/复位语义，其次成员信号公共前缀，否则用最多两个信号名摘要，长度不超过 48 字符；完整成员在 `signals[]` 与 SVG `<title>`；
-- `unresolved[]`：工作区未声明的子模块，逐条带 `source`，不伪造端口表（图上为无端口盒，结构检查属 D2）；
-- `graph`：`nodes[]`（`boundary` 顶层端口边界 / `instance` 实例盒，含 `label`、`ports`）、`edges[]`（`source`/`target`、`sourceNode`/`sourcePort`、`targetNode`/`targetPort`、`width`、`netNames`）与 `stats`（实例、边界、边与位宽统计、`depth`）；
-- `checks[]`：结构诊断（见 `design check`），随架构数据一并返回并计入 `archSha256`；
-- `limitations[]`：静态结构边界（未综合、不展开子层、IP/BD 等）。
+- 身份：`schemaVersion`、`stage=source`、`top`、`designId`、`archSha256`（`modelSha256` 同义）、`contextRevision`、`sourceFiles[]{path,sha256}`。注意 `design export` 使用 `revision`，这里使用 `contextRevision`。
+- 接口与实例：`modules[]` 给模块端口和参数，`instances[]` 给顶层实例、端口、来源及 `status=resolved|unresolved`。`implementation=blackbox|collapsed` 区分实现桩与折叠实现；黑盒／空桩不表示功能已实现。
+- 束与连接：`bundles[]` 是端口前缀分组，只有 `--fold-ports` 渲染才折叠，不改变 `ports[]` 事实；混合方向显示 inout 不证明电气方向。`interfaces[]` 保留端点、成员、位宽及实际端口名；`direction=connection` 仅表示共享网络相连，其成员方向未知，检查 `bindings[]`，不把布局起点当驱动端。
+- 图：`graph.nodes[]/edges[]` 保存边界／实例及真实端点、位宽、网络名，`graph.stats` 汇总结构；按身份追连接，不能仅凭图形邻近推断。
+- 问题：`unresolved[]` 指未声明子模块及来源，不补造接口；`checks[]` 为[结构诊断](#design-check)，`limitations[]` 说明未综合、未展开子层等范围，验收时必须核对。
 
 `--depth` 当前固定按顶层实例投影（大于 1 尚未展开子层，在 `limitations[]` 说明）。`--save <name>` 把架构 JSON 写入 `.svtools/agent/design/<name>.json`，供后续 `design diff` 使用（同名快照直接覆盖）。实例间整体 inout 接口按共享网络生成 `direction=connection` 的架构连接，无须拆开成员；没有确定驱动方向的位仍计入 `graph.stats.ambiguousBits`，不当作电气方向已验证。Yosys 失败时保留 `.svtools/agent/design/runs/<uuid>` 任务目录作为日志 artifact，当前无自动淘汰。
 
@@ -75,25 +71,28 @@ node src/cli/main.js design diff --top top --baseline before
 `design render` 用纯 Node 字符串生成自含 SVG（不依赖编辑器 DOM）：
 
 ```powershell
-node src/cli/main.js design render --workspace D:/project --top top
-node src/cli/main.js design render --workspace D:/project --top top --style presentation --out docs/arch --title "SoC 架构"
-node src/cli/main.js design render --workspace D:/project --top top --boundary-layout ends
-node src/cli/main.js design render --workspace D:/project --top top --fold-ports
-node src/cli/main.js design render --workspace D:/project --top top --fold-ports --bundle-name s0=s0_axi --bundle-name m0=m0_axi
+svtools-agent design render --workspace D:/project --top top
+svtools-agent design render --workspace D:/project --top top --style presentation --out docs/arch --title "SoC 架构"
+svtools-agent design render --workspace D:/project --top top --boundary-layout ends
+svtools-agent design render --workspace D:/project --top top --fold-ports
+svtools-agent design render --workspace D:/project --top top --fold-ports --bundle-name s0=s0_axi --bundle-name m0=m0_axi
 ```
 
-默认 `--style document`（黑白线稿，面向报告）：纯白背景、黑色描边、无彩色（黑白灰阶：#000/#111/#333/#fff/#f5f5f5 等 R=G=B）、无渐变/阴影；collapsed 实线 1.2px、blackbox 虚线（6,4）、unresolved 点线（2,3）并带文字角标；节点标题行浅灰底，端口/接口标签为黑色无衬线文本。`--style presentation`（别名 `ui`）保持电路视图深色展示主题，边界输入/输出/双向分别使用 theme input/output/inout 语义色。两种风格共用同一 ELK 布局坐标，仅替换配色与线型，并各自可确定性重渲染。
+默认 `--style document` 为黑白报告风格；`--style presentation`（别名 `ui`）为深色演示风格。两者使用相同布局，风格不改变连接事实。
 
 `design render` 和 `design report` 都支持 `--boundary-layout auto|ends`，默认 `auto`。两端布局把输入放左侧、输出和独立双向端口放右侧；混合方向的接口表在输入成员过半时靠左，其余靠右。接口表位于同侧普通端口外面，表内逐行保留真实方向。
 
-以 `graph.edges` 的真实端点绘制连线；只在成员落在同一显示端口时聚合，旧数据缺少信号边时回退到 `interfaces[]`。默认按接口粒度绘制：每个模块与边界接口表之间合成一个虚拟锚点和一条汇总线，原始 `ports[]` 和连接仍保存在 JSON。`--detail signals` 才使用逐行物理锚点；只有显式 `--fold-ports` 才把 blackbox 与 collapsed 实例按 `bundles[]` 折叠为虚拟接口端口：多成员束标签为 `<name>* (N bits)`、混合方向为菱形 inout，端口 `<title>` 列出全部成员名与位宽；`--bundle-name <prefix>=<display>` 仅与 `--fold-ports` 同时有效，用于覆盖显示名。虚拟端口仅改变展示，不改变 `ports[]`/`bundles[]` 或 RTL 事实，图例与 limitations 明确标注「前缀折叠展示，inout 仅为架构示意」。实例与边界盒带端口标签，同一个完整源端口的多目标连接经主干扇出（不同切片不合并）（`stats.junctions` 与 evidence `export.junctionCount`），接口标签为 `label (N bits)` 并保留完整成员名在 `<title>` 中。ELK layered 使用交叉最小化与直边优先布局，连线标签作为有尺寸的布局对象预留空间，层间距按标签与线路需要扩展；宽高比作为偏好，验收以节点/标签不重叠和真实端点为准。默认输出 `.svtools/agent/design/render/<top>-<archSha前8位>-<导出参数摘要>-<style>.svg`，`--out` 指定目录（与 scaffold 同一安全模型：必须是工作区内的目录，按 realpath 复核、拒绝 symlink/junction 逃逸，越界或非目录返回 `INVALID_ARGUMENT`，写入失败清理本轮创建的目录）；图例按画布宽度自动换行，画布高度随图例行数扩展。`data`/`artifacts[]` 返回 `{kind:"image",format:"svg",path,sha256,bytes,width,height}`。SVG 根内 `<metadata id="svtools-evidence">` 含 `designId`、`modelSha256`（`archSha256` 的明确映射）、`archSha256`、`contextRevision`、`top`、`sourceFiles[]{path,sha256}`、`layout.engine`、`export`（含 `style`、`junctionCount`、`bundled`、`bundleCount`），`design.render` 的 `data.evidence` 与之一致；节点与端口带 `data-model-id`；同一输入、同一 detail 和风格的两次渲染节点坐标与 SVG SHA-256 完全一致。文本均为可选中 `<text>`。
+默认按接口粒度展示；`--detail signals` 显示逐信号端点。只有显式 `--fold-ports` 才折叠实例端口，`--bundle-name <prefix>=<display>` 须与其同时使用。折叠只改展示，不改 RTL、`ports[]` 或连接；前缀分组不能证明协议识别或功能正确。
+
+省略 `--out` 时输出到 `.svtools/agent/design/render/`，文件名包含架构哈希与导出参数。指定输出必须是工作区内目录，按 realpath 拒绝链接逃逸；越界／非目录为 `INVALID_ARGUMENT`，写入失败为 `DESIGN_FAILED`。
+
+`data`／`artifacts[]` 给出图像路径、格式、SHA-256、字节数和尺寸。SVG 内 `svtools-evidence` 与 `data.evidence` 保存 `designId`、`archSha256`、`modelSha256`、`contextRevision`、`top`、源文件指纹和导出参数；核对证据与当前结构身份。相同输入、detail 与风格可确定性重渲染。
 
 ### design render 输出与预算
 
-渲染预算：节点 2000、接口/连边 6000、端口 16384，超出返回 `DESIGN_LIMIT` 且不落盘。`--format svg|png`（默认 svg）：PNG 用内置 resvg（`bin/resvg.*.node`，随 VSIX 发布，无编辑器宿主）对同一份 SVG 做 2x 栅格化，`data` 返回 `scale`、像素尺寸与 `sourceSha256`（源 SVG 哈希）；栅格化组件缺失返回 `TOOL_NOT_FOUND`。中文依赖系统字体，文档建议先用 SVG。
+超规模返回 `DESIGN_LIMIT` 且不落盘；缩小范围或按子系统拆分，不重复相同请求。`--format svg|png` 默认 SVG；PNG 需要随包的栅格化组件，缺少返回 `TOOL_NOT_FOUND`，回执带 `scale`、像素尺寸与源 SVG 的 `sourceSha256`。中文显示依赖系统字体，报告优先 SVG。
 
-同一前缀的一组顶层端口（例如 `ddr_addr`、`ddr_ba`、`ddr_dq`）默认合成一张边界接口表，列为信号、相对顶层的方向和位数。各行保留原始端口 ID 与方向缩写（`i` 输入、`o` 输出、`io` 双向；全词在悬停 `<title>`，避免箭头在左右两侧表中含义翻转），表外默认一条汇总线；时钟、复位和单成员信号继续独立显示。分组只来自完整名称前缀，不代表工具识别或验证了 DDR/AXI 协议。`stats.boundaryTables` 与 SVG 证据的 `boundaryTableCount` 给出表格数量，领域模型 `graph.nodes/edges` 保持原始事实。整体 inout struct 可作为架构虚拟接口，成员内容及收发约定由配套文档声明，不强制拆分请求响应。新模型的顶层 inout 同时记录逐端口 `interfaces[].bindings`，保证表内的双向行有精确锚点。`m_`/`s_` 名称可提示请求和响应放在相对的一侧，不改变端口的真实方向。
-
+边界接口表保留每行真实方向与端口身份；`i/o/io` 相对顶层，悬停可看全称。时钟、复位和单成员端口保持独立，整体 inout 虚拟接口的成员收发约定由配套文档声明。
 
 ### design check
 

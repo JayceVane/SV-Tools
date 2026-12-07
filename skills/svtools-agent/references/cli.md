@@ -1,8 +1,6 @@
 # SV Tools CLI 命令索引
 
-便携包使用 `svtools-agent.cmd`，已构建的源码可运行 `node src/cli/main.js`。
-
-先用 `doctor --workspace <RTL 目录>` 查看已安装能力，使用 `--help` 和 `--version` 核对命令及版本；能力表与命令不一致时以 `--help` 为准。
+先沿用[入口 Skill](../SKILL.md)确定任务范围和调用前缀，再按下表读取当前命令的参考。
 
 | 任务 | 参考 |
 | --- | --- |
@@ -13,3 +11,5 @@
 | 分层伪 SV、架构文档导出和结构分析 | [架构 CLI](../../svtools-design/references/cli.md) |
 | 波形查询、同刻瞬态、对比和导出 | [波形 CLI](../../svtools-waveform/references/cli.md) |
 | 架构计划、任务交接和证据复核 | [交付工作流与命令](../../svtools-delivery/references/workflow.md) |
+
+编辑器专属能力包括插入文件头、交互查看器、评审面板和笔记历史操作；这些没有同名 CLI。文件头模板用编辑器的 `headerTemplate` 设置。CLI 的导出与静态查询仍按对应参考调用。

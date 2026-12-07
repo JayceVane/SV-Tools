@@ -1,6 +1,6 @@
 # 验证矩阵、自动收据与分层验收
 
-本页补充 `workflow.md`。工具检查声明与本地产物的一致性，不认证实际执行者或参考模型正确性，`functionalProof=false` 不变。
+本页定义绑定运行的验证计划、自动收据和分层验收。公开入口提供 Icarus／XSim，扩展入口只为已启用的真实适配器注册引擎，并沿用同一合同；具体命令见对应入口。任务状态与架构交接见 [workflow.md](workflow.md)，适用性按[工具分流](external-tools.md#先确认兼容性)核对，判定沿用[交付细则](delivery.md#判定与复验)。
 
 ## 将验证计划纳入候选
 
@@ -32,9 +32,9 @@
 `design claim --role verification-plan` 不要求已有 RTL 候选，并独立于 design/verification 领取。准备输入不能与任何 DUT 源码重叠。两侧按明确文件归属并行，继续使用当前 revision：
 
 ```text
-design claim --module fifo --role verification-plan --actor dv-planner --revision <current>
-design claim --module fifo --role design --actor rtl-designer --revision <new-current>
-design submit --module fifo --actor dv-planner --token <preparation-token> --revision <current> --evidence reports/verification_plan.md
+svtools-agent design claim --module fifo --role verification-plan --actor dv-planner --revision <current>
+svtools-agent design claim --module fifo --role design --actor rtl-designer --revision <new-current>
+svtools-agent design submit --module fifo --actor dv-planner --token <preparation-token> --revision <current> --evidence reports/verification_plan.md
 ```
 
 每条仍需 `--workspace`，非默认计划加 `--plan`。准备提交绑定验证输入与计划说明；规格或准备输入变化后过期。`preparationRequired=true` 时，准备未提交或过期不能领取运行验证或完成复核。只退回准备使用 `design return --role verification-plan ... --reason ...`。
@@ -58,7 +58,7 @@ svtools-agent simulate --workspace . --file sim/tb.sv --top tb --engine iverilog
   "coverage":{"acceptedTransfers":32,"backpressureCycles":4}}]}
 ```
 
-绑定运行缺少有效结果、用例失败或门槛未满足时返回 `SIM_FAILED`；普通未绑定运行继续按进程退出码判定。断言级失败用 `$fatal`，尽量保留实际结果和波形。
+运行成败统一按[结果判读](../../svtools-agent/references/core-cli.md#结果判读)，保留实际失败结果和波形。
 
 返回 `data.runManifest` 与 `data.receipts.compile/simulation`（相对路径与 SHA-256）。清单记录候选、实际配置、阶段命令、工具版本、日志、波形和原始用例文件。失败也保留已取得的记录。运行前后复核输入；变化时返回 `CONTEXT_CHANGED`。来源绑定为 `checked-before-and-after`，不是不可变沙箱，也不保证捕获未声明外部数据。
 

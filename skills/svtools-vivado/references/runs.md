@@ -19,6 +19,10 @@
 
 没有Agent构建记录的既有工程仍可读取原run的报告，包括已有IP工程；此时返回 `stale=null`、`runInfo=null`，仅表示报告读取成功，不构成对当前源码的验证。输入隔离的限制针对新建可信构建绑定，不阻止已有报告查询。
 
+## 证据轴
+
+`vivado run` 的状态文本含 `ERROR`/`Failed`/`Aborted`（大小写无关，`Error:` 也算）时返回 `VIVADO_RUN_FAILED`；XSim 仿真 run 的断言失败通过该 run 状态体现。CLI `simulate` 的判据见[结果判读](../../svtools-agent/references/core-cli.md#结果判读)。
+
 `vivado run` 与 `vivado report` 的结果同时给出四个**互不合并**的证据轴：
 
 - `execution`：工具是否真的跑完（run/status/runId/toolVersion）。`incremental` 单独记录增量事实：`requested`、`checkpoint`（sha256/size）、`applied`（本轮 runme 日志是否实际加载检查点）、`reused`（Cells 的 Current Reuse % 是否大于 0）、`directive`、`reuseMode`、`autoIncremental`、`reuse` 明细与 `evidence[]`；无法从日志确认时为 `null`，不把“请求了增量”当作“已复用”；

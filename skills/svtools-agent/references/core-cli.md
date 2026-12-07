@@ -2,24 +2,36 @@
 
 ## 调用与工具
 
+本组 Skill 示例统一用 `svtools-agent`。先选定本次会话的绝对入口，不依赖终端当前目录或猜测 PATH。PowerShell 源码方式（替换占位路径，目录须已构建）：
+
 ```powershell
-node src/cli/main.js doctor
-node src/cli/main.js project list --workspace D:/project
-node src/cli/main.js project inspect --workspace D:/project --project top.xpr --fileset sources_1
-node src/cli/main.js format --workspace D:/project --file src/top.sv
-node src/cli/main.js lint --workspace D:/project --file src/top.sv --top top
+function svtools-agent { & node '<svtools-root>/src/cli/main.js' @args }
+```
+
+Windows 便携包改用以下定义；两种定义只选一个，后续命令保持相同：
+
+```powershell
+function svtools-agent { & '<解压目录>/svtools-agent.cmd' @args }
+```
+
+自用包有专用入口时按入口 Skill 的补充替换。其他 shell 将相同前缀展开为实际命令。已确认 npm link 的安装可直接用 PATH 中的 `svtools-agent`；仓库开发也支持 `npm run cli -- <参数>`，仅在工具仓库目录使用。这些是备用调用方式，不改变命令和目标工作区。
+
+```powershell
+svtools-agent doctor
+svtools-agent project list --workspace D:/project
+svtools-agent project inspect --workspace D:/project --project top.xpr --fileset sources_1
+svtools-agent format --workspace D:/project --file src/top.sv
+svtools-agent lint --workspace D:/project --file src/top.sv --top top
 ```
 
 `doctor` 返回实际可用的格式化模块和 Icarus 路径/版本。缺少原生模块时，先按仓库构建方式运行 `npm ci`、`npm ci --prefix src/native`、`npm run build:native`；Icarus 需另行安装，可用 `--iverilog D:/tools/iverilog/bin` 指定。显式路径无效会报错，不会悄悄改用其他安装。
-
-`npm run cli -- <参数>` 也能调用。作为 Node 包链接后，入口名为 `svtools-agent`。从 4.2 起，Windows 独立格式化器的发布附件为 `svtools-format.exe`，批处理脚本升级时请更新可执行文件路径。
 
 ### Windows 与 PowerShell 调用
 
 示例按 PowerShell 编写。stdout 是单份 JSON，直接管道解析，不要先重定向到文件再读：
 
 ```powershell
-$run = node src/cli/main.js simulate --workspace . --file tb/tb_top.sv --top tb_top | ConvertFrom-Json
+$run = svtools-agent simulate --workspace . --file tb/tb_top.sv --top tb_top | ConvertFrom-Json
 if ($LASTEXITCODE -ne 0) { throw ($run.diagnostics[0].message) }
 $run.data.waveforms
 ```
@@ -53,7 +65,7 @@ $run.data.waveforms
 
 未知配置字段、无效类型和超预算会明确失败。CLI 不读取编辑器设置或未保存缓冲区。重复 `--include` 和 `--define` 可分别指定目录与宏。
 
-输入预算按类别独立，可在配置中用 `budget` 覆盖（单位 MiB，括号内为默认值）：`textMiB`（64）文本总量、`textFileMiB`（8）单个文本、`initMiB`（64）初始化数据总量、`initFileMiB`（64）单个初始化文件、`binaryMiB`（2048）二进制输入总量、`binaryFileMiB`（2048）单个二进制、`cacheMiB`（8192）内容寻址缓存上限。二进制输入以流式复制并计算哈希，不占用文本预算；相同内容按哈希去重，只落一份缓存对象。缓存按最近成功构建的引用集合剪枝（构建目录保留最近 5 次，与磁盘总量分开管理）。
+输入预算按类别独立，可在配置中用 `budget` 覆盖（单位 MiB，括号内为默认值）：`textMiB`（64）文本总量、`textFileMiB`（8）单个文本、`initMiB`（64）初始化数据总量、`initFileMiB`（64）单个初始化文件、`binaryMiB`（2048）二进制输入总量、`binaryFileMiB`（2048）单个二进制、`cacheMiB`（8192）内容寻址缓存上限。超限时优先用 `--project`／`--fileset` 收敛范围；确需调整时按实际输入类别改预算，不反复提交相同超限请求。
 
 ## 格式化与检查
 
@@ -66,35 +78,35 @@ $run.data.waveforms
 ## 仿真、详细化与生成
 
 ```powershell
-node src/cli/main.js simulate --workspace D:/project --file tb/tb_top.sv --top tb_top --engine iverilog
-node src/cli/main.js simulate --project top.xpr --file tb/tb_top.sv --top tb_top --engine xsim
-node src/cli/main.js elaborate --workspace D:/project --file src/top.sv --top top
-node src/cli/main.js rtl instantiate --workspace D:/project --file src/top.sv --out src/inst.sv
-node src/cli/main.js rtl testbench --workspace D:/project --file src/top.sv --out tb/tb_top.sv
-node src/cli/main.js circuit trace --workspace D:/project --file src/top.sv --top top --signal mid --direction loads --depth 2
+svtools-agent simulate --workspace D:/project --file tb/tb_top.sv --top tb_top --engine iverilog
+svtools-agent simulate --project top.xpr --file tb/tb_top.sv --top tb_top --engine xsim
+svtools-agent elaborate --workspace D:/project --file src/top.sv --top top
+svtools-agent rtl instantiate --workspace D:/project --file src/top.sv --out src/inst.sv
+svtools-agent rtl testbench --workspace D:/project --file src/top.sv --out tb/tb_top.sv
+svtools-agent circuit trace --workspace D:/project --file src/top.sv --top top --signal mid --direction loads --depth 2
 ```
 
-`simulate` 依次编译、详细化并运行 testbench。`--engine iverilog` 使用 Icarus（注入其 Cygwin 运行环境），`--engine xsim` 使用 xvlog/xelab/xsim。`--source` 补充源文件，`--include`/`--define`/`--standard` 覆盖上下文。返回编译/详细化/运行日志、波形路径（VCD/FST 或 xsim 产物）和 `workDir`；编译、详细化、运行失败分别返回 `SIM_COMPILE_FAILED`、`SIM_ELABORATE_FAILED`、`SIM_FAILED`。成败按各阶段进程退出码与超时判定，不扫描日志中的 `ERROR` 关键字；需要断言失败即停止并判失败时，在 testbench 里使用 `$fatal`（`$error` 只记录信息）。
+`simulate` 依次编译、详细化并运行 testbench。`--engine iverilog` 使用 Icarus（注入其 Cygwin 运行环境），`--engine xsim` 使用 xvlog/xelab/xsim。`--source` 补充源文件，`--include`/`--define`/`--standard` 覆盖上下文。返回编译/详细化/运行日志、波形路径（VCD/FST 或 xsim 产物）和 `workDir`；编译、详细化、运行失败分别返回 `SIM_COMPILE_FAILED`、`SIM_ELABORATE_FAILED`、`SIM_FAILED`。阶段结果与绑定运行的判据统一见[结果判读](#结果判读)。
 
 `elaborate` 只做 xvlog + xelab 的静态详细化，没有快速/完整之分：编辑器里的「顶层详细化」与「详细化」在 CLI 是同一条命令。`rtl` 复用扩展的原生生成器（需要 `bin/svtools.<platform>.node`），默认不修改源码，只有 `--out` 才写文件。`rtl instantiate|testbench` 对接口端口（`axis_if.master m`、`axis_if.slave s`）按 modport 和实例实参展开成员，实例模板保留接口类型与 modport 注释，测试台为接口端口写“实例化接口后连接”的 TODO 而不声明非法的 `logic axis_if.*`；方向由 modport 决定，`input axis_if.slave s` 是不合法声明（Vivado 报 `VRFC 10-8369`），未知 modport 不猜方向。数组、用户类型或类型参数无法忠实表示时返回 `GENERATE_FAILED` 或明确报错，不静默省略端口；原生模块缺失返回 `NATIVE_ENGINE_UNAVAILABLE`。`circuit trace` 用静态 RTL 网表追踪顶层模块内信号的 drivers/loads，输出 `nets/cells/selections/boundaries`；子模块内部信号需要层次路径，当前只解析顶层模块，解析失败返回 `CIRCUIT_PARSE_FAILED`，信号不存在返回 `SIGNAL_NOT_FOUND`。
 
-绑定验证候选时可用 `simulate --module <id> --configuration <id> --parameter <TB参数=值> --seed <uint32> --case-results cases.json`。`--parameter` 可重复，只覆盖 TB 顶层参数；TB 须向 DUT 传递参数，并读取 `SVTOOLS_SEED` plusarg。返回 `runManifest` 和 `receipts.compile/simulation`，记录实际配置、阶段命令、日志及原始用例/波形身份。绑定模式还核对计划用例及场景计数；缺少有效结果或断言失败返回 `SIM_FAILED`。运行前后输入变化返回 `CONTEXT_CHANGED`。完整格式和矩阵汇总见[验证契约](../../svtools-delivery/references/verification.md)。
+绑定验证候选时可用 `simulate --module <id> --configuration <id> --parameter <TB参数=值> --seed <uint32> --case-results cases.json`。`--parameter` 可重复，只覆盖 TB 顶层参数；TB 须向 DUT 传递参数，并读取 `SVTOOLS_SEED` plusarg。返回 `runManifest` 和 `receipts.compile/simulation`，记录实际配置、阶段命令、日志及原始用例/波形身份。完整格式和矩阵汇总见[验证契约](../../svtools-delivery/references/verification.md)。
 
 ## 后台任务
 
 ```powershell
-node src/cli/main.js task start lint --workspace D:/project --file src/top.sv --top top
-node src/cli/main.js task list --workspace D:/project
-node src/cli/main.js task status <task-id> --workspace D:/project
-node src/cli/main.js task logs <task-id> --workspace D:/project --offset 0 --limit 16384
-node src/cli/main.js task cancel <task-id> --workspace D:/project
+svtools-agent task start lint --workspace D:/project --file src/top.sv --top top
+svtools-agent task list --workspace D:/project
+svtools-agent task status <task-id> --workspace D:/project
+svtools-agent task logs <task-id> --workspace D:/project --offset 0 --limit 16384
+svtools-agent task cancel <task-id> --workspace D:/project
 ```
 
 `task start` 返回 UUID，调用进程退出后后台工作进程仍可运行。`task start lint` 和 `vivado run` 可启动后台操作。取消通过所属任务的请求传递给已有进程树终止逻辑，不根据历史 PID 杀进程。工作进程非正常退出且没有可信结果时标记 `lost`，不会推测为通过。状态依次为 `queued`、`starting`（进程已接管任务并取得租约）、`running`（工程/源码上下文已固定、工具执行中）与终态 `succeeded`/`failed`/`cancelled`/`lost`；进入 `running` 之前的失败不会伪装成已执行的检查。
 
-同一工作区的 CLI 和使用任务目录的插件工具任务共享两个外部进程槽，排队也可取消；同一文件的 CLI 格式化写入互斥。当前最多 16 个活动后台任务、128 份任务记录。任务记录在 `.svtools/agent/tasks/`，完成运行目录默认保留最近 5 次；已清理的日志返回 `ARTIFACT_EXPIRED`。任务记录需另行归档清理，未知或未完成记录不自动删除。
+后台任务共享工作区资源并可排队取消；格式化写入同一文件时互斥。任务记录在 `.svtools/agent/tasks/`，日志受保留策略清理，交付前应归档；已清理日志返回 `ARTIFACT_EXPIRED`。达到任务或记录上限时先处理已有任务，不删除未知或未完成记录。
 
-`task status` 成功表示查询完成。原操作是否成功要看 `data.result.status`，并核对 `data.sourceCurrent === true`。`false` 表示源码已变化，`null` 表示无法确认；两者都不能作为当前源码的通过证据。历史结果保持原始结论和版本身份。
+后台结果的当前性按[结果判读](#结果判读)核对；历史记录保留原始结论和版本身份。
 
 ## JSON 与资源合同
 
@@ -112,6 +124,17 @@ node src/cli/main.js task cancel <task-id> --workspace D:/project
   "data": {"ok": true}
 }
 ```
+
+## 结果判读
+
+| 操作 | 成功判据与失败处理 |
+| --- | --- |
+| 普通未绑定 `simulate` | 各阶段进程正常退出且未超时；日志出现 `ERROR` 不自动判失败。断言需通过 `$fatal` 使运行失败，不能依赖 `$error` 字样 |
+| 绑定候选的 `simulate --module` | 除阶段成功，还须有有效原始用例结果、计划用例通过、比较次数及场景计数达标；否则 `SIM_FAILED`。直接引用自动收据，不重填身份或配置；格式见[验证契约](../../svtools-delivery/references/verification.md#从实际仿真取得自动收据) |
+| `task status` | 退出 0 仅代表查询完成；核对 `data.result.status` 和 `data.sourceCurrent === true` |
+| 导出、波形与报告查询 | 成功代表生成或取数；验证结论按[交付判定](../../svtools-delivery/references/delivery.md#判定与复验)，Vivado 另按[证据轴](../../svtools-vivado/references/runs.md#证据轴) |
+
+运行前后输入变化返回 `CONTEXT_CHANGED`，旧结果不能用于当前候选。编译／详细化失败读对应阶段日志；运行失败有波形再进入[波形定位](../../svtools-waveform/SKILL.md)，无波形先检查 dump 配置。
 
 | 退出码 | 含义 |
 |---|---|

@@ -21,9 +21,9 @@
 Agent 可以用 CLI 创建侧车锚点。`--offset` 是文件内从 0 开始的 UTF-16 偏移，`--symbol` 在该位置查找具名块。绑定选区时，用 `--end` 提供结束偏移并省略 `--symbol`。`--file` 和 `--body` 都使用工作区相对路径，`--body` 指向 UTF-8 Markdown 文件。
 
 ```powershell
-svtools-agent.cmd note add --workspace <工作区> --file rtl/fifo.sv --offset <块内偏移> --symbol --body docs/reset.md
-svtools-agent.cmd note get --workspace <工作区> --note <返回的ID>
-svtools-agent.cmd note check --workspace <工作区> --note <返回的ID>
+svtools-agent note add --workspace <工作区> --file rtl/fifo.sv --offset <块内偏移> --symbol --body docs/reset.md
+svtools-agent note get --workspace <工作区> --note <返回的ID>
+svtools-agent note check --workspace <工作区> --note <返回的ID>
 ```
 
 移动或改名后用 `note check` 核验侧车锚点是否仍唯一定位。出现 `stale` 或 `ambiguous` 时，先确认源码位置，再用 `note get` 返回的 `etag` 作为 `--expect` 调用 `note reanchor`。更新笔记正文时，同样用 `etag` 调用 `note update`。只有源码注释绑定的笔记在 `note check` 中显示为 `unbound`，可在标记行悬停确认正文。`note check` 只要有一篇 `stale` 或 `ambiguous` 就以 `failed` 结束，逐条 `status` 才是定位依据。
@@ -31,9 +31,9 @@ svtools-agent.cmd note check --workspace <工作区> --note <返回的ID>
 ## 检索与导出
 
 ```powershell
-svtools-agent.cmd note list --workspace <工作区> [--topic <主题>]
-svtools-agent.cmd note search --workspace <工作区> --query "<关键词>"
-svtools-agent.cmd note export --workspace <工作区> --topic <主题> --format pdf --out docs/notes-export
+svtools-agent note list --workspace <工作区> [--topic <主题>]
+svtools-agent note search --workspace <工作区> --query "<关键词>"
+svtools-agent note export --workspace <工作区> --topic <主题> --format pdf --out docs/notes-export
 ```
 
 - `note list` 返回 `notes[]{id,path,title,topic,sha256,etag,anchor}`，按 ID 排序；`--topic` 精确过滤。

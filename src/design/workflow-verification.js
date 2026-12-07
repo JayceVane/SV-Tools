@@ -2,6 +2,13 @@
 const { isDeepStrictEqual } = require('node:util');
 const { fail } = require('../agent/protocol');
 const { text, id, list, relative } = require('./workflow-values');
+const engines = new Set(['iverilog', 'xsim']);
+
+/** 仅由已启用的工具适配器注册；发现私有源码本身不启用能力。 */
+function registerEngine(name) {
+    if (!/^[a-z][a-z0-9-]{0,31}$/.test(name)) fail('INVALID_ARGUMENT', '验证引擎名称不合法');
+    engines.add(name);
+}
 
 function parameters(value = {}) {
     if (!value || typeof value !== 'object' || Array.isArray(value) || Object.keys(value).length > 128) fail('INVALID_ARGUMENT', 'parameters 必须为参数值对象');
@@ -18,7 +25,7 @@ function normalize(raw, module) {
     const keys = ['profile', 'top', 'engine', 'defines', 'sources', 'cases', 'configurations', 'independentReview', 'preparationRequired'];
     if (!raw || Array.isArray(raw) || typeof raw !== 'object' || Object.keys(raw).some(key => !keys.includes(key))) fail('INVALID_ARGUMENT', 'verificationPlan 含未知字段或不是对象');
     const profile = raw.profile || 'rtl';
-    if (!['rtl', 'cdc'].includes(profile) || !['iverilog', 'xsim'].includes(raw.engine)) fail('INVALID_ARGUMENT', 'verificationPlan 需要 profile=rtl|cdc 和 engine=iverilog|xsim');
+    if (!['rtl', 'cdc'].includes(profile) || !engines.has(raw.engine)) fail('INVALID_ARGUMENT', 'verificationPlan 需要 profile=rtl|cdc 和 engine=' + [...engines].join('|'));
     for (const field of ['independentReview', 'preparationRequired']) if (raw[field] !== undefined && typeof raw[field] !== 'boolean') fail('INVALID_ARGUMENT', field + ' 必须为布尔值');
     const sources = strings(raw.sources || [], '验证准备输入').map(file => relative(file, '验证准备输入'));
     if (raw.preparationRequired && !sources.length) fail('INVALID_ARGUMENT', '必需验证准备需要声明 sources');
@@ -88,4 +95,4 @@ function matrix(module, keys, issues, check) {
         }else for (const seed of config.seeds) if (!keys.has(config.id + '/' + seed)) issues.push({ check, message: '缺少计划运行：' + config.id + '/' + seed });
     }
 }
-module.exports = { parameters, normalize, runConfiguration, cases, matrix };
+module.exports = { parameters, normalize, runConfiguration, cases, matrix, registerEngine };

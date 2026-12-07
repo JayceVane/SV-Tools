@@ -11,21 +11,21 @@
 - [wave timeline](#wave-timeline)
 - [wave export CSV](#wave-export-csv)
 - [wave export layout](#wave-export-layout)
-- [ΔCycle 诊断](#同一时间戳的δcycle-诊断)
+- [ΔCycle 诊断](#同一时间戳的-δcycle-诊断)
 - [错误码与判定](#错误码与判定)
 
 ```powershell
-node src/cli/main.js wave signals --workspace D:/project --file sim/wave.vcd --query fifo --role output
-node src/cli/main.js wave values --workspace D:/project --file sim/wave.vcd --signals tb.dut.q,tb.d --at 1250ns
-node src/cli/main.js wave changes --workspace D:/project --file sim/wave.vcd --signals tb.dut.q --limit 200
-node src/cli/main.js wave edges --workspace D:/project --file sim/wave.vcd --signal tb.dut.q --bit 0 --kind rise
-node src/cli/main.js wave sample --workspace D:/project --file sim/wave.vcd --clock tb.clk --signals dut.q,model.q --where "dut.q != model.q"
-node src/cli/main.js wave diff --workspace D:/project --file broken.vcd --against fixed.vcd --signals q
-node src/cli/main.js wave export --workspace D:/project --file sim/wave.vcd --signals clk,q --out report --at 1250ns --format png
-node src/cli/main.js wave export --workspace D:/project --file sim/wave.vcd --signals clk,q --from 100ns --to 200ns --at 125ns --format layout
+svtools-agent wave signals --workspace D:/project --file sim/wave.vcd --query fifo --role output
+svtools-agent wave values --workspace D:/project --file sim/wave.vcd --signals tb.dut.q,tb.d --at 1250ns
+svtools-agent wave changes --workspace D:/project --file sim/wave.vcd --signals tb.dut.q --limit 200
+svtools-agent wave edges --workspace D:/project --file sim/wave.vcd --signal tb.dut.q --bit 0 --kind rise
+svtools-agent wave sample --workspace D:/project --file sim/wave.vcd --clock tb.clk --signals dut.q,model.q --where "dut.q != model.q"
+svtools-agent wave diff --workspace D:/project --file broken.vcd --against fixed.vcd --signals q
+svtools-agent wave export --workspace D:/project --file sim/wave.vcd --signals clk,q --out report --at 1250ns --format png
+svtools-agent wave export --workspace D:/project --file sim/wave.vcd --signals clk,q --from 100ns --to 200ns --at 125ns --format layout
 ```
 
-所有命令都用 Rust（wellen）一次解析建立索引，不落盘缓存：实测 500 MiB/1463 万事件冷解析 353 ms，比原 JS 实现的缓存命中（211–290 ms 加载 + 5.7 s 首次解析）更快，因此 `.svtools/agent/wave/` 索引缓存已移除。解析期间文件变化返回 `SOURCE_CHANGED`；文件超过 2048 MiB 返回 `SOURCE_LIMIT`；格式不受支持或语法损坏返回 `WAVE_FORMAT_UNSUPPORTED`/`VCD_PARSE`。
+查询不使用落盘索引缓存。解析期间文件变化返回 `SOURCE_CHANGED`；文件超过 2048 MiB 返回 `SOURCE_LIMIT`；格式不受支持或语法损坏返回 `WAVE_FORMAT_UNSUPPORTED`／`VCD_PARSE`。
 
 时间输入接受裸整数 ticks 或带 `s/ms/us/ns/ps/fs` 单位的物理时间（物理单位要求 VCD 声明 timescale）；输出中的时刻一律为整数 tick 字符串（`t`、`from`、`to`、`next`），并列 `timescale` 与人类可读换算，浮点 JSON 不承载时标精度。信号名解析优先完整层级路径，其次唯一短名/后缀（同一 net 的 alias 共享 id，不算歧义），未命中或多个 id 歧义返回 `SIGNAL_NOT_FOUND` 并附 `candidates`。
 
@@ -61,15 +61,15 @@ node src/cli/main.js wave export --workspace D:/project --file sim/wave.vcd --si
 
 ### wave stats
 
-`wave stats`：多信号窗口统计（形态参考 pywellen `signal_get_statistics`）——每信号 `events`（折叠后事件数，与 changes 同口径）、`transitions`（终值实际跳变数，同值冗余不计）、`firstChange/lastChange`、`hasX/hasZ`、`windowRecords`；预算与分页同 glitches。`from=0` 时窗口首组的初值不算跳变。用于错误窗口分诊"谁最活跃、谁进入未知态"。
+`wave stats`：多信号窗口统计——每信号 `events`（折叠后事件数，与 changes 同口径）、`transitions`（终值实际跳变数，同值冗余不计）、`firstChange/lastChange`、`hasX/hasZ`、`windowRecords`；预算与分页同 glitches。`from=0` 时窗口首组的初值不算跳变。用于错误窗口分诊"谁最活跃、谁进入未知态"。
 
 ### wave timeline
 
-`wave timeline`：多信号合并时间线（形态参考 pywellen `debug_build_timeline`）——只含终值跳变，按时间戳归组（同刻多信号变化同组返回，组内按路径排序），每条变化带 `before`（窗口首事件取窗口前一时刻终值，`from=0` 无前值为 null）；`--limit` 为返回组数上限（1..2000，默认 1000），`next` 是首个未返回组时刻、直接作下一页闭区间 `--from`，整查询预算统一截断保证不重不漏。
+`wave timeline`：多信号合并时间线——只含终值跳变，按时间戳归组（同刻多信号变化同组返回，组内按路径排序），每条变化带 `before`（窗口首事件取窗口前一时刻终值，`from=0` 无前值为 null）；`--limit` 为返回组数上限（1..2000，默认 1000），`next` 是首个未返回组时刻、直接作下一页闭区间 `--from`，整查询预算统一截断保证不重不漏。
 
 ### wave export CSV
 
-`wave export --format csv`：数据矩阵导出（形态参考 pywellen `export_to_csv`）——行=窗口内任一信号终值跳变时刻，列=各信号该时刻终值位串（含 X/Z，证据口径；`from=0` 时首行前基线为空单元格）；行预算 10 万，超出 `truncated=true`；忽略游标参数，`--out` 与图像导出同一目录安全模型，产物计入 `artifacts[]`（kind `data`，含 sha256 与行数）。
+`wave export --format csv`：数据矩阵导出——行=窗口内任一信号终值跳变时刻，列=各信号该时刻终值位串（含 X/Z，证据口径；`from=0` 时首行前基线为空单元格）；行预算 10 万，超出 `truncated=true`；忽略游标参数，`--out` 与图像导出同一目录安全模型，产物计入 `artifacts[]`（kind `data`，含 sha256 与行数）。
 
 ### wave export layout
 
@@ -81,7 +81,7 @@ node src/cli/main.js wave export --workspace D:/project --file sim/wave.vcd --si
 ## 同一时间戳的 ΔCycle 诊断
 
 ```powershell
-node src/cli/main.js wave glitches --workspace D:/project --file sim/wave.vcd --signals tb.clk,tb.rst_n,tb.dut.o_empty --from 200ns --to 400ns --limit 100 --max-values 32
+svtools-agent wave glitches --workspace D:/project --file sim/wave.vcd --signals tb.clk,tb.rst_n,tb.dut.o_empty --from 200ns --to 400ns --limit 100 --max-values 32
 ```
 
 `doctor.data.capabilities` 包含 `wave.glitches`。该只读查询检查 VCD/FST 中实际记录的同刻多次变化，普通 `values/changes/edges/sample` 继续使用该时刻终值。`--signals` 必填；`--from/--to` 闭区间、可相等，要求安全整数 tick（或能准确换算的物理时间）；实数、字符串、event 返回 `INVALID_ARGUMENT`。
@@ -92,9 +92,8 @@ node src/cli/main.js wave glitches --workspace D:/project --file sim/wave.vcd --
 
 结果包含 `evidence.waveformSha256` 和文件字节数；查询和哈希期间变化返回 `SOURCE_CHANGED`。SHA-256 仅标识文件，`sourceBinding=unverified` 不证明当前 RTL 产生该波形，需由报告的实际仿真输入/命令/运行记录建立关联。
 
-`semantics.recordingCompleteness=unknown`、`absenceProvesNoGlitches=false`、`acceptance=false` 明确证据边界：采集/转换可能折叠中间值。查询成功和零命中都不是功能、CDC、时序或物理无毛刺证明；有命中也不自动判 RTL 缺陷。模块验证报告必须包含该项的信号/窗口、扫描完整性、逐项处置、波形身份与限制，详见 [设计与验证交付约定](../../svtools-delivery/references/delivery.md)。
+`recordingCompleteness=unknown`、`absenceProvesNoGlitches=false`、`acceptance=false`：采集／转换可能折叠中间值；命中须分析，零命中不证明功能、CDC、时序或物理无毛刺。正式报告的必需项和逐项处置见[交付细则](../../svtools-delivery/references/delivery.md#模块验证报告必须包含-δcycle-排查)。
 
-底层按信号原始事件索引读取，避免稳定值折叠抹掉记录证据：[wellen Signal API](https://docs.rs/wellen/0.25.7/wellen/struct.Signal.html)。
 
 ## 错误码与判定
 

@@ -1,6 +1,6 @@
 # 架构计划、模块任务与证据交接
 
-适用已决定采用任务化交付的 RTL 工程。CLI 写入协作状态；插件“SV Tools 工程 → 设计进展”只读展示同一份状态，不执行仿真或发起领取。无需 MCP，不自动启动子 Agent。Agent 身份是协作标签，没有认证或代码写权限隔离。
+适用已决定采用任务化交付的 RTL 工程；其他任务先按[交付范围](../SKILL.md)分流。CLI 写入协作状态，插件“设计进展”只读展示同一记录；不自动启动子 Agent。单 Agent 也可用它恢复任务、识别过期证据和跟踪返工。actor 是协作标签，没有认证或代码写权限隔离。
 
 ## 0. 交付闭环链路总览（编排索引）
 
@@ -17,7 +17,7 @@
 
 **闭环的定义**：工具核对已登记的本地输入和产物，过期项退出核验通过计数。独立架构工作区变更时，主 Agent 先按下方规则同步受影响的绑定，再从 ② 重新推进。RTL 或验证输入变化时，从对应阶段重新提交、运行和复核。功能结论由主 Agent 依据实际运行和独立检查裁决。
 
-交付物口径见 `../SKILL.md`；架构建模与报告包细则见 `svtools-design`，波形与 Vivado 证据来源见对应 Skill。
+交付物口径见[交付细则](delivery.md)；架构建模与报告包细则见 `svtools-design`，波形与 Vivado 证据来源见对应 Skill。
 
 参数矩阵、专项证据、DV 准备和子系统/工程验收采用[验证矩阵与自动收据](verification.md)的扩展契约。先明确交付层次，再建立对应任务；下面的单模块例子保留最小用法。
 
@@ -40,6 +40,12 @@
     "id":"transform", "name":"transform", "responsibility":"按规格执行寄存输出的数据变换",
     "sources":["rtl/transform.sv","contracts/transform.architecture.json"], "requirements":["R1"],
     "parameters":{"WIDTH":8}, "interfaceVersion":"1",
+    "verificationPlan":{
+      "profile":"rtl","top":"tb","engine":"iverilog","defines":[],
+      "sources":["sim/tb.sv","verification_plan.md"],
+      "cases":[{"id":"TC1","requirements":["R1"],"minChecks":1}],
+      "configurations":[{"id":"w8","parameters":{"WIDTH":8},"seeds":["1"]}]
+    },
     "dependencies":[], "checks":["compile","simulation","delta-cycle"],
     "deltaSignals":["tb.clk","tb.rst_n","tb.q"],
     "deltaWindow":{"from":"0","to":"end"}
@@ -88,60 +94,49 @@ svtools-agent design return --module transform --actor coordinator --revision <c
 
 退回撤销领取和验收，旧令牌失效；随后重新领取、提交、验证、核验。异常终止遗留领取也可由此回收。若进程在持有写锁时崩溃，出现 `STATE_BUSY`，须先确认其他写入进程已停止，再清理诊断中那一个 `.lock` 文件，保留 `.json`。
 
-## 3. 验证证据格式
+## 3. 运行与证据索引
 
-用 `simulate --engine iverilog|xsim` 或工程既有仿真命令编译和运行，保存原始日志。按[下面的运行示例](#从仿真到交付)将实际退出状态、输入清单和用例判定填入 JSON 收据。命令、工具版本、top、参数、种子和包含文件应能在报告中复现。
-
-`verification-evidence.json` 的路径均相对工作区，SHA-256 是实际文件内容哈希（下例占位不能提交）：
-
-```json
-{
-  "schemaVersion":1, "planId":"demo-v1", "moduleId":"transform", "candidateId":"candidate:<returned-id>",
-  "inputs":[{"path":"rtl/transform.sv","sha256":"<actual-sha256>"},{"path":"contracts/transform.architecture.json","sha256":"<actual-sha256>"}],
-  "verificationInputs":[{"path":"sim/tb.sv","sha256":"<actual-sha256>"}],
-  "checks":[
-    {"id":"compile","status":"passed","command":["iverilog","-g2012","..."],"toolVersion":"actual version","report":{"path":"reports/compile.json","sha256":"<actual-sha256>"},"log":{"path":"reports/compile.log","sha256":"<actual-sha256>"}},
-    {"id":"simulation","status":"passed","command":["vvp","..."],"toolVersion":"actual version","report":{"path":"reports/simulation.json","sha256":"<actual-sha256>"},"log":{"path":"reports/simulation.log","sha256":"<actual-sha256>"}},
-    {"id":"delta-cycle","status":"passed","command":["svtools-agent","wave","glitches","..."],"toolVersion":"actual version","report":{"path":"reports/delta.json","sha256":"<actual-sha256>"},"waveform":{"path":"reports/tb.vcd","sha256":"<actual-sha256>"},"dispositions":[]}
-  ]
-}
-```
-
-编译与仿真收据共同字段：`schemaVersion:1`、`kind:compile|simulation`、`candidateId`、`inputs`（完整设计输入和 verificationInputs）、`status:passed|failed`、`exitCode`、`completed`。仿真收据还包含：
-
-```json
-{
-  "cases":[{"id":"TC1","requirements":["R1"],"status":"passed","oracle":"复位期间期望零，工作期间用输入采样值 XOR 全 1 得到期望，与 DUT 输出比较"}],
-  "waveforms":[{"path":"reports/tb.vcd","sha256":"<actual-sha256>"}]
-}
-```
-
-每个模块需求都须有实际通过的功能用例及独立期望。TB/参考模型与设计输入分开，不能重复引用 RTL 当作验证输入。源码、TB、约束、include、初始化、断言、参考模型等所有结果输入均须列入相应清单；环境/外部依赖由验证报告补充，此处不保证捕获完整。
-
-ΔCycle 报告使用 `wave glitches` 原始 JSON 输出，必须 `status=success`、完整、未截断，涵盖计划的信号与窗口；被查波形必须绑定同一仿真收据。每项 finding 提供 `{"signal":"完整路径","t":"整数tick","status":"resolved","reason":"实际分析及复验证据"}`。预期组合收敛可处置为已解释，无法判断的命中不能填 resolved。FST/VCD 只能检查文件实际记录的信息，无法恢复未录入的 delta；零命中不证明无物理毛刺、CDC 或时序安全。
+正式任务优先使用 Icarus／XSim 的绑定运行。先在模块中声明 [verificationPlan](verification.md#将验证计划纳入候选)，将 TB、验证计划和独立期望纳入验证输入；TB 写出真实 `cases.json`。完整字段和矩阵汇总以该页为准。
 
 ### 从仿真到交付
 
-以下用上面的 `transform` 模块说明。先在 `verification_plan.md` 把 R1 关联到 TC1。让 `sim/tb.sv` 的 `tb` 顶层用独立的 XOR 规则计算期望值，在采样沿后核对 DUT 输出，失败时调用 `$fatal`，并将计划信号 dump 到运行目录下的 `tb.vcd`。从 RTL 根目录执行：
+以下沿用上面的 `transform` 计划：R1 对应 TC1，TB 顶层为 `tb`，显式把 WIDTH 传给 DUT。TB 从 `SVTOOLS_SEED` 读取种子，复位时检查零、工作时用独立 XOR 规则计算期望，在采样沿后比较，失败调用 `$fatal`，并 dump 计划信号。对实际完成的比较计数，不预填“通过”。
 
 ```powershell
-$runJson = svtools-agent simulate --workspace . --engine iverilog --file sim/tb.sv --top tb --source rtl/transform.sv --out .svtools/verification/transform
-if ($LASTEXITCODE -ne 0) { throw ($runJson -join "`n") }
+$runJson = svtools-agent simulate --workspace <rtl-root> --engine iverilog --file sim/tb.sv --top tb --source rtl/transform.sv --module transform --configuration w8 --parameter WIDTH=8 --seed 1 --case-results cases.json
+$runExit = $LASTEXITCODE
 $run = $runJson | ConvertFrom-Json
+if ($runExit -ne 0) { throw ($run.diagnostics | ConvertTo-Json -Depth 10) }
 $waves = @($run.data.waveforms | Where-Object { (Split-Path -Leaf $_) -eq 'tb.vcd' })
 if ($waves.Count -ne 1) { throw '本轮缺少唯一的 tb.vcd' }
-$deltaJson = svtools-agent wave glitches --workspace . --file $waves[0] --signals 'tb.clk,tb.rst_n,tb.q' --from 0
+$deltaJson = svtools-agent wave glitches --workspace <rtl-root> --file $waves[0] --signals 'tb.clk,tb.rst_n,tb.q' --from 0
 if ($LASTEXITCODE -ne 0) { throw ($deltaJson -join "`n") }
 [IO.File]::WriteAllText((Join-Path $run.data.workDir 'delta.json'), ($deltaJson -join "`n"))
 ```
 
-1. 仿真前按 `candidateInputs` 核对并记下设计输入，另外采集 TB、断言、参考模型等 `verificationInputs`。运行结束后复核哈希。证据统一使用 RTL 根目录下的相对路径、正斜杠和小写 SHA-256。发现输入漂移时，按变更所属阶段重新提交或复验。
-2. 用仿真回执的 `data.compile`、`data.simulation`、可选的 `data.elaborate` 和实际用例输出写编译及仿真收据。填写实际命令、工具版本、退出状态、`candidateId` 和完整输入，引用原始日志及本轮波形。将上节示例中的路径替换为这次运行的实际路径，生成 `verification-evidence.json`。在 `verification_report.md` 逐项记录预期、实测、ΔCycle 处置和未覆盖项。工具不可用或本轮没有有效波形时，照实保留日志和受阻状态。
-3. 用第 2 节的 `design evidence` 预检，再由验证侧 `design submit`。主 Agent 根据原始日志、独立期望和瞬态处置执行 `design review`。交付前用 `design tasks` 核对受影响模块的 `designCurrent=true` 和 `verification=accepted`，再核对五份交付物、架构绑定和原始证据是否指向同一候选。归档时同时列出需求、用例、报告和运行目录。
+1. 保留本轮 `data.runManifest` 和 `data.receipts.compile/simulation`，直接引用其路径与 SHA-256；命令、工具版本和日志取原始阶段记录，不重填候选、参数、种子或输入摘要。失败时也保留已生成的记录，按[结果判读](../../svtools-agent/references/core-cli.md#结果判读)处理。
+2. 按[交付细则](delivery.md#模块验证报告必须包含-δcycle-排查)完成计划信号／窗口的全部分页和逐项处置。每个 finding 的 `signal`、整数 tick `t`、`status=resolved`、reason 引用实际分析和复验证据；未解释的命中不能填 resolved。
+3. 汇总下面的证据索引。`inputs` 取当前 candidateInputs，`verificationInputs` 取运行收据 inputs 中不属于设计输入的部分；所有路径为工作区相对路径，SHA-256 来自实际文件。多个配置／种子按[验证矩阵](verification.md#从实际仿真取得自动收据)汇总，不能只交一轮。
+4. 用第 2 节的 `design evidence` 预检，再提交验证，由主 Agent 审阅原始日志、独立期望和瞬态处置后 `design review`。交付前核对 `designCurrent=true`、`verification=accepted`，归档架构绑定、交付物与原始运行，均指向同一候选。
 
-仓库内可运行 `node scripts/verify-design-workflow.cjs --iverilog <bin>`，查看实际 Icarus 编译、功能用例、ΔCycle 收据、注错失败、修复复验和输入变化失效的完整记录。
+证据索引由 Agent 汇总，运行收据由工具生成；下例占位不能提交：
 
-新计划可用绑定候选的 `simulate --module --configuration --parameter --seed` 自动生成编译/仿真收据，矩阵汇总和原始用例文件格式见[自动收据](verification.md#从实际仿真取得自动收据)。手工适配外部工具时也须提供相同身份和配置，不重写实际结果。
+```json
+{
+  "schemaVersion":1, "planId":"demo-v1", "moduleId":"transform", "candidateId":"<current>",
+  "inputs":[{"path":"rtl/transform.sv","sha256":"<actual>"},{"path":"contracts/transform.architecture.json","sha256":"<actual>"}],
+  "verificationInputs":[{"path":"sim/tb.sv","sha256":"<actual>"},{"path":"verification_plan.md","sha256":"<actual>"}],
+  "checks":[
+    {"id":"compile","status":"passed","command":["<actual compiler>","<actual args>"],"toolVersion":"<actual>","report":{"path":"<data.receipts.compile.path>","sha256":"<returned>"},"log":{"path":"<receipt log>","sha256":"<actual>"}},
+    {"id":"simulation","status":"passed","command":["<actual simulator>","<actual args>"],"toolVersion":"<actual>","report":{"path":"<data.receipts.simulation.path>","sha256":"<returned>"},"log":{"path":"<receipt log>","sha256":"<actual>"}},
+    {"id":"delta-cycle","status":"passed","command":["svtools-agent","wave","glitches","<actual args>"],"toolVersion":"<actual>","report":{"path":"<delta.json>","sha256":"<actual>"},"waveform":{"path":"<same run wave>","sha256":"<actual>"},"dispositions":[]}
+  ]
+}
+```
+
+外部仿真器或既有流程不能生成绑定收据时，才使用[外部工具适配](external-tools.md)。先确认其能满足当前计划；不能提供的检查标受阻，不伪装工具引擎或降级已有门禁。
+
+仓库维护者可运行 `node scripts/verify-design-workflow.cjs --iverilog <bin>` 查看真实工具闭环记录。
 
 ## 4. 当前性与信任范围
 

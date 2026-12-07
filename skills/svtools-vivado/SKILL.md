@@ -14,14 +14,14 @@ description: 使用 SV Tools CLI 管理 Vivado 工程、综合与实现运行、
 
 建立或修改工程、IP、Block Design、生成产物会改变目标工程。用户只要求检查时使用读取和验证命令。原工程的概览、消息与隔离构建报告分别记录来源。只有对应 run 和检查有成功证据时才汇报通过。
 
-## 四轴证据（互不合并）
+## 结果判读
 
-运行与报告的结果分四个证据轴：`execution`（是否跑完）、`inputs`（输入是否完整捕获）、`regeneration`（能否由源重建）、`verification`（验证做到哪一步，`acceptance=false` 时不得称为功能验证通过）。
+运行完成、输入完整性、可重建性和验证结论分别判断，详细定义见[工程与运行的证据轴](references/runs.md#证据轴)。
 
 - `stale=true`：源码/约束在该 run 之后变化，必须先重跑再引用。
 - `stale=null`：没有该 run 的记录，不能当作新鲜。
 - `drc` 只有 `checked=1` 的结果才代表本次检查。
 - `power` 引用总功耗、动态/静态功耗和置信度。组件的 `below` 表示检测阈值，引用为小于该值。
-- `vivado run` 的状态文本含 `ERROR`/`Failed`/`Aborted`（大小写无关，`Error:` 也算）时返回 `VIVADO_RUN_FAILED`；XSim 仿真 run 的断言失败通过该 run 状态体现。这是 `vivado run` 的判定口径：CLI `simulate --engine xsim` 只按进程退出码判定，两者不要混用。
+- `vivado run` 的 run 状态失败判据见[工程与运行](references/runs.md#证据轴)；CLI `simulate` 使用另一套[结果判读](../svtools-agent/references/core-cli.md#结果判读)，绑定模式还核对用例结果。
 
 交付报告引用 Vivado 结论时逐轴说明；与 `svtools-delivery` 的证据身份约定（源码/TB/约束哈希、命令与运行产物）配合使用。

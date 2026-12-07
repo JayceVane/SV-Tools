@@ -36,7 +36,7 @@ async function inspect(root, plan, module, candidate, evidencePath) {
             const stage = manifest.stages?.find(item => item.kind === row.id);
             if (manifest.schemaVersion !== 1 || manifest.kind !== 'simulation-run' || manifest.candidateId !== candidate.id || !sameInputs(manifest.inputs, allInputs)
                 || !isDeepStrictEqual(manifest.runConfig, report.runConfig) || !stage || stage.exitCode !== report.exitCode || stage.completed !== report.completed
-                || manifest.sourceCurrent!==true || !Array.isArray(stage.command) || !stage.command.length || typeof stage.toolVersion !== 'string' || !stage.toolVersion.trim() || stage.toolVersion==='version unavailable'
+                || manifest.sourceCurrent!==true || stage.status==='failed' || !Array.isArray(stage.command) || !stage.command.length || typeof stage.toolVersion !== 'string' || !stage.toolVersion.trim() || stage.toolVersion==='version unavailable'
                 || !isDeepStrictEqual(stage.log, report.log) || (row.id === 'simulation' && !sameInputs(manifest.waveforms, report.waveforms))) issues.push({ check: row.id, message: '运行清单与收据不一致' });
             if(row.id==='simulation'&&module.verificationPlan){
                 if(!manifest.caseResults)issues.push({check:row.id,message:'运行清单缺少原始用例结果'});
