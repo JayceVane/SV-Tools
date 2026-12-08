@@ -1,11 +1,12 @@
 'use strict';
 
-const { randomBytes } = require('node:crypto');
+const path = require('node:path');
 const { tokenize } = require('./completion/syntax');
+const noteFiles = require('../design/note-files');
+const { safePath } = require('../design/workflow-files');
 
 const COMMAND = 'svtools.note.open';
-const NOTE_DIRECTORY = 'docs/design-notes';
-const NOTE_KEY = '[a-z0-9][a-z0-9_-]{0,79}';
+const { NOTE_DIRECTORY, NOTE_KEY } = noteFiles;
 const MARKER = /^\/\/([<:])[ \t]+(\S.*)$/u;
 const NOTE_ID = new RegExp('[ \\t]+\\[note:(' + NOTE_KEY + ')\\]$', 'u');
 
@@ -72,8 +73,16 @@ function createDesignNotes(vscode) {
         return result;
     }
 
-    function noteUri(folder, id) {
-        return Uri.joinPath(folder.uri, NOTE_DIRECTORY, id + '.svnote.md');
+    function sourceLayout(document) {
+        return workspace.getConfiguration?.('svtools', document.uri)?.get('note.sourceLayout', false) === true;
+    }
+
+    async function noteUri(folder, id, document) {
+        const found = await noteFiles.listNoteFiles(folder.uri.fsPath);
+        const source = document && path.relative(folder.uri.fsPath, document.uri.fsPath).split(path.sep).join('/');
+        const location = found.get(id) || noteFiles.creationPath(id, source, document && sourceLayout(document) ? 'source' : 'flat');
+        if (folder.uri.scheme === 'file') await safePath(folder.uri.fsPath, location, { missing: true });
+        return Uri.joinPath(folder.uri, location);
     }
 
     async function readNote(uri) {
@@ -105,7 +114,7 @@ function createDesignNotes(vscode) {
         const contents = [];
         let body;
         if (folder && marker.id) {
-            const uri = noteUri(folder, marker.id);
+            const uri = await noteUri(folder, marker.id, document);
             try {
                 body = await readNote(uri);
                 if (body?.trim()) {
@@ -172,10 +181,12 @@ function createDesignNotes(vscode) {
         busy.add(document);
         try {
             const version = document.version;
-            const id = marker.id ?? 'nt_' + randomBytes(5).toString('hex');
-            const uri = noteUri(folder, id);
+            const source = path.relative(folder.uri.fsPath, document.uri.fsPath).split(path.sep).join('/');
+            const structured = sourceLayout(document);
+            const id = marker.id ?? noteFiles.makeId(source, structured ? 'source' : 'flat', structured ? 6 : 5);
+            const uri = await noteUri(folder, id, document);
             if (!marker.id || await readNote(uri) === undefined) {
-                await workspace.fs.createDirectory(Uri.joinPath(folder.uri, NOTE_DIRECTORY));
+                await workspace.fs.createDirectory(Uri.joinPath(uri, '..'));
                 if (document.version !== version || document.isClosed) {
                     window.showInformationMessage(label('The source changed. Invoke the note command again.', '源码已修改，请重新执行笔记命令。'));
                     return;

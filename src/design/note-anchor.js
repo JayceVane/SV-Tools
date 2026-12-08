@@ -7,10 +7,10 @@ const { walk } = require('../agent/context');
 const { isExcludedSourcePath } = require('../workspace/source-policy');
 const { relative } = require('./workflow-contract');
 const { safePath, json, fingerprint, MAX_TEXT } = require('./workflow-files');
-const { notePath } = require('./note-history-store');
+const { notePath, resolveNotePath } = require('./note-files');
 const HDL = /\.(?:sv|v|svh|vh)$/i;
 const LIMIT = 512;
-const anchorPath = id => notePath(id).replace(/\.md$/, '.anchor.json');
+const anchorPath = (id, location = notePath(id)) => location.replace(/\.md$/, '.anchor.json');
 const tokensOf = text => tokenize(text).map(token => ({ ...token, key: token.kind === 'comment' ? token.value.replace(/\s+/gu, ' ').trim() : token.value }));
 const keys = tokens => tokens.map(token => token.key);
 
@@ -53,9 +53,9 @@ function blocks(tokens) {
     return result.sort((a, b) => a.first - b.first);
 }
 
-async function readAnchor(root, id) {
+async function readAnchor(root, id, location) {
     try {
-        const a = await json(root, anchorPath(id), 256 * 1024);
+        const a = await json(root, anchorPath(id, location || await resolveNotePath(root, id)), 256 * 1024);
         if (a?.schemaVersion !== 1 || !['range', 'block'].includes(a.kind) || !Array.isArray(a.body) ||
             !a.body.length || a.body.length > LIMIT || a.body.some((v, i) => typeof v !== 'string' && !(a.kind === 'block' && i === 2 && v === null)) ||
             ![a.before, a.after].every(list => Array.isArray(list) && list.length <= 6 && list.every(v => typeof v === 'string'))) {

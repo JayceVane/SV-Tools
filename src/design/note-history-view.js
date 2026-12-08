@@ -121,7 +121,7 @@ function activateNoteHistory(context, { vscode, sourceCatalog, designNotes, link
     const { workspace, window, commands, Uri } = vscode;
     const panels = new Map(), pending = new Map();
     let output;
-    const noteUri = (folder, id) => Uri.joinPath(folder.uri, history.notePath(id));
+    const noteUri = async (folder, id) => Uri.joinPath(folder.uri, await history.resolveNotePath(folder.uri.fsPath, id));
     const revisionUri = (folder, id, version) => history.revisionUri(vscode, folder.uri, id, version);
     const openDocument = uri => workspace.textDocuments.find(doc => doc.uri.toString() === uri.toString());
 
@@ -141,20 +141,22 @@ function activateNoteHistory(context, { vscode, sourceCatalog, designNotes, link
     }
 
     function record(folder, id, content, kind, label) {
-        const key = noteUri(folder, id).toString();
+        const key = folder.uri.toString() + '#' + id;
         const next = (pending.get(key) || Promise.resolve()).catch(() => {}).then(() => history.record(folder.uri.fsPath, id, content, kind, label));
         pending.set(key, next);
         return next.finally(() => { if (pending.get(key) === next) pending.delete(key); });
     }
 
     async function noteContent(folder, id) {
-        const doc = openDocument(noteUri(folder, id));
+        const doc = openDocument(await noteUri(folder, id));
         return doc?.isDirty ? doc.getText() : history.readNote(folder.uri.fsPath, id);
     }
 
     async function restore(folder, id, entry) {
-        const root = folder.uri.fsPath, relative = history.notePath(id), uri = noteUri(folder, id);
+        const root = folder.uri.fsPath;
         const before = await noteContent(folder, id);
+        const relative = before === undefined && entry.path ? entry.path : await history.resolveNotePath(root, id);
+        const uri = Uri.joinPath(folder.uri, relative);
         const edit = new vscode.WorkspaceEdit();
         if (before === undefined) {
             const file = await safePath(root, relative, { missing: true });
@@ -242,8 +244,8 @@ function activateNoteHistory(context, { vscode, sourceCatalog, designNotes, link
             if (itemId !== id) return;
             const options = { viewColumn: vscode.ViewColumn.Beside, preview: true };
             if (message.type === 'current' && note.exists) {
-                await safePath(root, history.notePath(id));
-                await window.showTextDocument(await workspace.openTextDocument(noteUri(folder, id)), options);
+                await safePath(root, await history.resolveNotePath(root, id));
+                await window.showTextDocument(await workspace.openTextDocument(await noteUri(folder, id)), options);
             }
             if (message.type === 'checkpoint' && note.exists && !updating) {
                 updating = true;
@@ -267,10 +269,10 @@ function activateNoteHistory(context, { vscode, sourceCatalog, designNotes, link
             if (disposed || itemId !== id) return;
             if (message.type === 'preview') await window.showTextDocument(await workspace.openTextDocument(original), options);
             if (message.type === 'diff') {
-                if (message.base === 'current') await safePath(root, history.notePath(id));
+                if (message.base === 'current') await safePath(root, await history.resolveNotePath(root, id));
                 else if (typeof message.base === 'string' && message.base !== entry.version) await history.readRevision(root, id, message.base);
                 else return;
-                const compare = message.base === 'current' ? noteUri(folder, id) : revisionUri(folder, id, message.base);
+                const compare = message.base === 'current' ? await noteUri(folder, id) : revisionUri(folder, id, message.base);
                 const [left, right] = message.base === 'current' || entry.version < message.base ? [original, compare] : [compare, original];
                 if (!disposed && itemId === id) await commands.executeCommand('vscode.diff', left, right, note.title + ' · 笔记对比', options);
             }

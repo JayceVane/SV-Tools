@@ -1,4 +1,5 @@
 {
+  "cfg.note_sourceLayout.desc": "新建源码笔记时，按源码目录组织正文，并在笔记 ID 中包含源码文件名。已有笔记保留原 ID 和路径。",
   "submenu.note.title": "设计笔记",
   "config.title": "SystemVerilog 工具",
   "cfg.tabSize.desc": "缩进使用的空格数",

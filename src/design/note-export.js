@@ -118,12 +118,12 @@ async function inspectExport(root, manifest) {
     }
     for (const note of manifest.notes) {
         const pinned = await history.readRevision(root, note.id, note.revision);
-        if (pinned.sha256 !== note.sha256 || history.notePath(note.id) !== note.path) fail('EVIDENCE_STALE', '定版笔记身份不一致：' + note.id);
+        if (pinned.sha256 !== note.sha256 || await history.resolveNotePath(root, note.id) !== note.path) fail('EVIDENCE_STALE', '定版笔记身份不一致：' + note.id);
         const metadata = await anchors.readAnchor(root, note.id);
         if (metadata) {
             const resolved = await anchors.resolve(root, metadata);
             if (resolved.status !== 'resolved' || resolved.path !== note.anchor?.path || resolved.line !== note.anchor?.line ||
-                (await file.fingerprint(root, anchors.anchorPath(note.id))).sha256 !== note.anchor.metadata) {
+                (await file.fingerprint(root, anchors.anchorPath(note.id, note.path))).sha256 !== note.anchor.metadata) {
                 fail('EVIDENCE_STALE', '定版笔记的源码锚点已变化：' + note.id);
             }
         } else if (note.anchor) fail('EVIDENCE_STALE', '定版笔记的源码锚点已删除：' + note.id);
@@ -162,7 +162,7 @@ async function exportNotes(root, options = {}) {
             record.verification = reviews.verification.get(entry.id) || { status: 'unbound', outcomes: [] };
         }
         if (entry.location?.status === 'resolved') {
-            record.anchor = { path: entry.location.path, line: entry.location.line, metadata: (await file.fingerprint(root, anchors.anchorPath(entry.id))).sha256 };
+            record.anchor = { path: entry.location.path, line: entry.location.line, metadata: (await file.fingerprint(root, anchors.anchorPath(entry.id, entry.path))).sha256 };
             if (final && !evidence.some(item => item.path === record.anchor.path)) {
                 const { path, sha256 } = await file.fingerprint(root, record.anchor.path);
                 evidence.push({ path, sha256 });

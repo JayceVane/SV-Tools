@@ -90,19 +90,20 @@ function activateNoteLinks(context, vscode) {
             const { start, end, active } = editor.selection;
             const anchor = anchors.anchorAt(relative(folder.uri.fsPath, document.uri.fsPath), document.getText(),
                 document.offsetAt(symbol ? active : start), document.offsetAt(symbol ? active : end), symbol);
-            const id = notes.makeId();
-            await notes.add(folder.uri.fsPath, id, '# ' + title.trim() + '\n', { anchor });
+            const layout = workspace.getConfiguration('svtools', document.uri).get('note.sourceLayout', false) ? 'source' : 'flat';
+            const id = notes.makeId(anchor.path, layout);
+            await notes.add(folder.uri.fsPath, id, '# ' + title.trim() + '\n', { anchor, layout });
             schedule();
             await showNote(folder, id);
         } catch (error) { window.showErrorMessage('SV Tools · ' + error.message); }
     }
 
     async function showNote(folder, id) {
-        const uri = Uri.joinPath(folder.uri, history.notePath(id));
+        const uri = Uri.joinPath(folder.uri, await history.resolveNotePath(folder.uri.fsPath, id));
         return window.showTextDocument(await workspace.openTextDocument(uri), { viewColumn: vscode.ViewColumn.Beside });
     }
 
-    const watcher = workspace.createFileSystemWatcher('**/docs/design-notes/*.svnote.*');
+    const watcher = workspace.createFileSystemWatcher('**/docs/design-notes/**/*.svnote.*');
     const sources = workspace.createFileSystemWatcher(SOURCE_GLOB);
     const sourceChanged = uri => { if (!isExcludedSourcePath(uri.fsPath)) schedule(); };
     // 源码文件增删/重命名会改变 findFiles 结果：先失效缓存再重扫。
@@ -130,10 +131,11 @@ function activateNoteLinks(context, vscode) {
                 if (!folder) return;
                 const content = [];
                 for (const item of matched) {
-                    const note = await history.readNote(folder.uri.fsPath, item.id);
+                    const location = await history.resolveNotePath(folder.uri.fsPath, item.id);
+                    const note = await history.readNote(folder.uri.fsPath, item.id, location);
                     if (cancellation.isCancellationRequested || note === undefined) continue;
                     const preview = new MarkdownString(note.slice(0, 16384));
-                    preview.baseUri = Uri.joinPath(folder.uri, history.notePath(item.id));
+                    preview.baseUri = Uri.joinPath(folder.uri, location);
                     const open = new MarkdownString('[打开设计笔记](command:' + OPEN + '?' +
                         encodeURIComponent(JSON.stringify([document.uri.toString(), item.id])) + ')');
                     open.isTrusted = { enabledCommands: [OPEN] };

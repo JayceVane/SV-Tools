@@ -105,7 +105,8 @@ function parseReview(input) {
             check(file && /\.(?:v|vh|sv|svh)$/i.test(file.path) && Number.isSafeInteger(anchor.line) && anchor.line > 0, location + '.anchor');
             const token = 'note-' + notes.size;
             const binding = anchor.binding === undefined ? undefined : fileIdentity(anchor.binding, location + '.anchor.binding');
-            if (binding) check(binding.path === noteAnchor.anchorPath(id), location + '.anchor.binding.path');
+            if (binding) check(binding.path.endsWith('.svnote.anchor.json') &&
+                history.noteId(binding.path.replace(/\.anchor\.json$/, '.md')) === id, location + '.anchor.binding.path');
             frozenNote = { id, version, sha256: sha256.toLowerCase(), file, line: anchor.line, binding };
             notes.set(token, frozenNote);
             reviewNote = { id, version, token };

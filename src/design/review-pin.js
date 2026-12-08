@@ -49,7 +49,7 @@ async function preparePin(root, id, runPath) {
     }
     const metadata = await noteAnchor.readAnchor(root, id);
     if (metadata) {
-        const { path, sha256 } = await fingerprint(root, noteAnchor.anchorPath(id));
+        const { path, sha256 } = await fingerprint(root, noteAnchor.anchorPath(id, await history.resolveNotePath(root, id)));
         const selected = [];
         for (const [file, value] of sources) for (const location of noteAnchor.findIn(value.text, metadata)) {
             selected.push({ ...location, path: file, title: location.name || '选区', binding: { path, sha256 } });
@@ -242,7 +242,7 @@ async function pinFromEditor(vscode, note) {
         if (!selected?.length) return;
         artifacts = selected.map(item => item.artifact);
     }
-    const affected = new Set([history.notePath(id), MANIFEST, prepared.runFile.path, ...run.inputs.map(item => item.path),
+    const affected = new Set([await history.resolveNotePath(root, id), MANIFEST, prepared.runFile.path, ...run.inputs.map(item => item.path),
         ...artifacts.map(item => item.path)].map(pathKey));
     return savePin(root, id, prepared, { anchor, testbench, line: Number(line), artifacts }, () => {
         if (workspace.textDocuments.some(document => document.isDirty && document.uri.scheme === 'file'

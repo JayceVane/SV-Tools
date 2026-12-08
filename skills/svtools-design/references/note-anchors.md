@@ -12,7 +12,9 @@
 
 `[note:nt_reset]` 对应工作区中的 `docs/design-notes/nt_reset.svnote.md`，正文可在编辑器中通过「用富文本编辑设计笔记」编辑。ID 匹配 `[a-z0-9][a-z0-9_-]{0,79}`。复用已有笔记时沿用其 ID。
 
-新建时可以先写标题，在标记行运行「打开或创建设计笔记」让编辑器生成并写回短 ID。编辑器的注释创建命令生成 `nt_` 加 10 位十六进制字符，CLI 和侧车创建生成 `nt_` 加 12 位。
+新建时可以先写标题，在标记行运行「打开或创建设计笔记」让编辑器生成并写回 ID。平铺布局下，编辑器的注释创建命令生成 `nt_` 加 10 位十六进制字符，CLI 和侧车创建生成 `nt_` 加 12 位。
+
+布局以当前入口／工程配置为准；需要按源码组织笔记时，可自行启用 `svtools.note.sourceLayout`（编辑器）或在 `note add` 指定 `--note-layout source`（CLI）。新 ID 会包含去扩展名的源码文件名和唯一后缀，正文及侧车跟随源码相对目录存入 `docs/design-notes/`。`--note-layout flat` 保留平铺创建；已有 ID 和路径不自动迁移。读取、检索、历史和导出均支持子目录；同一工作区内的 ID 必须唯一，重复 ID 明确报错。
 
 ## 选区与具名块
 
@@ -37,7 +39,7 @@ svtools-agent note export --workspace <工作区> --topic <主题> --format pdf 
 ```
 
 - `note list` 返回 `notes[]{id,path,title,topic,sha256,etag,anchor}`，按 ID 排序；`--topic` 精确过滤。
-- `note search` 与 `list` 是同一份清单：`--query` 按空白分词，每个词都要在 ID、主题、锚点路径或正文中命中（全部命中才算）。
+- `note search` 与 `list` 是同一份清单：`--query` 按空白分词，每个词都要在 ID、正文路径、主题、锚点路径或正文中命中（全部命中才算）。
 - `note export` 用 `--note` 或 `--topic` 选中（省略时导出全部，最多 64 篇）；`--format md|html|pdf`（默认 html），`--out` 默认 `docs/design-note-export`，目录必须不存在（已有目录返回 `EXPORT_EXISTS`）。正文合计超过 8 MiB 返回 `SOURCE_LIMIT`。
 - 定版导出用 `--final`。先核验已绑定的侧车锚点（未定位返回 `EVIDENCE_STALE`）及关联的评审证据，再记录各笔记的历史版本。所有格式都输出 `notes.md` 与 `manifest.json`，HTML 和 PDF 格式还输出 `notes.html`，PDF 格式另输出 `notes.pdf`。提交时使用包含 `notes[].sha256/revision/verification`、`artifacts[].sha256` 和 `evidence[].sha256` 的定版清单。
 

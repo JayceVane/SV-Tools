@@ -60,7 +60,7 @@ const help=`SV Tools headless CLI (API 1)
   design check --top <module> [--engine struct|yosys]
   design diff --top <module> --baseline <save-name|snapshot-file>
   design report --top <module> [--out <dir>] [--style document|presentation] [--title <t>] [--boundary-layout auto|ends] (SVG+PNG+json+md bundle)
-  note add [--note <id>] [--body <markdown>] [--topic <name>] [--file <hdl> --offset <utf16> --end <utf16>|--symbol]
+  note add [--note <id>] [--note-layout flat|source] [--body <markdown>] [--topic <name>] [--file <hdl> --offset <utf16> --end <utf16>|--symbol]
   note list|search|check [--topic <name>] [--query <text>]
   note get --note <id>
   note update --note <id> --expect <etag> [--body <markdown>|--topic <name>]
@@ -98,7 +98,7 @@ function argumentsFor(argv) {
     const strings=['workspace','config','project','fileset','file','top','iverilog','cygwin','vivado','standard','run','timeout','offset','end','limit','log-index','max-paths','jobs','name','dir','part','sim-top','target-fileset','depth','save','spec','format','out','title','style','detail','boundary-layout','baseline','against','clock','query','scope','role','bit','at','at-b','from','to','signal','signals','min-width','max-width','clock-edge','kind','max-values','plan','module','actor','revision','token','evidence','reason','direction','cwd'];
     const options=Object.fromEntries(strings.map(name=>[name,{type:'string'}]));
     for(const name of ['help','version','json','write','check','fold-ports','force','bitstream']) options[name]={type:'boolean'};
-    for(const name of ['note','body','topic','expect','engine','browser']) options[name]={type:'string'};
+    for(const name of ['note','note-layout','body','topic','expect','engine','browser']) options[name]={type:'string'};
     for(const name of ['severity','vlnv','target','language']) options[name]={type:'string'};
     options.copy={type:'boolean'};
     for(const name of ['seed','configuration','case-results'])options[name]={type:'string'};

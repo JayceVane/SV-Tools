@@ -166,6 +166,27 @@ async function run() {
         otherProvider.dispose();
     }
 
+    await vscode.workspace.getConfiguration('svtools').update('note.sourceLayout', true, vscode.ConfigurationTarget.Workspace);
+    await vscode.workspace.fs.createDirectory(uri('src/interface'));
+    await write('src/interface/axis_if.sv', 'interface axis_if;\n    //: 接口使用说明\n    logic valid;\nendinterface\n');
+    editor = await open('src/interface/axis_if.sv');
+    document = editor.document;
+    await choose(editor, '接口使用说明');
+    const structuredId = document.getText().match(/\[note:(nt_axis_if_[a-f0-9]{12})\]/)?.[1];
+    assert.ok(structuredId, 'source layout should include the HDL basename');
+    const structuredUri = uri('docs/design-notes/src/interface/' + structuredId + '.svnote.md');
+    const structuredEditor = vscode.window.activeTextEditor;
+    assert.equal(structuredEditor.document.uri.toString(), structuredUri.toString());
+    assert.ok(await structuredEditor.edit(edit => edit.insert(new vscode.Position(1, 0), '\n接口接线与仿真调用示例。\n')));
+    assert.ok(await structuredEditor.document.save());
+    const structuredPreview = await hover(document, '接口使用说明');
+    assert.ok(structuredPreview.some(item => item.value.includes('接口接线与仿真调用示例。') && item.baseUri.toString() === structuredUri.toString()));
+    await vscode.commands.executeCommand('svtools.note.history', structuredUri);
+    await vscode.commands.executeCommand('svtools.note.editRich', structuredUri);
+    assert.equal((await vscode.workspace.fs.readFile(structuredUri)).toString().includes('接口接线与仿真调用示例。'), true);
+    await vscode.workspace.getConfiguration('svtools').update('note.sourceLayout', false, vscode.ConfigurationTarget.Workspace);
+    fixtures.push('source layout: readable ID, nested document, hover, history and rich editor');
+
     const realProject = process.env.SVTOOLS_DESIGN_NOTE_FIXTURES;
     if (realProject) {
         const cases = [

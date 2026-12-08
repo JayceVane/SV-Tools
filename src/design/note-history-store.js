@@ -5,11 +5,10 @@ const path = require('node:path');
 const { createHash, randomBytes } = require('node:crypto');
 const storage = require('../agent/storage');
 const { safePath } = require('./workflow-files');
-const { NOTE_DIRECTORY, NOTE_KEY } = require('../editor/design-notes');
+const { NOTE_KEY, noteId, notePath, listNoteFiles, resolveNotePath } = require('./note-files');
 
 const HISTORY = '.svtools/agent/note-history';
 const REVISION_SCHEME = 'svtools-note-revision';
-const NOTE_FILE = new RegExp('^(' + NOTE_KEY + ')\\.svnote\\.md(?![\\s\\S])');
 const NOTE_ID = new RegExp('^' + NOTE_KEY + '(?![\\s\\S])');
 const REVISION = /^\d{13}-[a-f0-9]{16}(?![\s\S])/;
 const KINDS = new Set(['save', 'checkpoint', 'restore-backup']);
@@ -18,16 +17,6 @@ const MAX_RECORD_BYTES = 8 * 1024 * 1024;
 
 const digest = content => createHash('sha256').update(content).digest('hex');
 const titleOf = (content, fallback) => /^#[ \t]+(.+)$/m.exec(content)?.[1].trim() || fallback;
-
-function noteId(relative) {
-    const directory = NOTE_DIRECTORY + '/';
-    if (relative.startsWith(directory)) return NOTE_FILE.exec(relative.slice(directory.length))?.[1];
-}
-
-function notePath(id) {
-    if (typeof id !== 'string' || !NOTE_ID.test(id)) throw new Error('无效的笔记 ID');
-    return NOTE_DIRECTORY + '/' + id + '.svnote.md';
-}
 
 function historyPath(id, revision) {
     notePath(id);
@@ -53,19 +42,16 @@ async function entries(root, relative) {
 }
 
 async function listNotes(root) {
-    const [documents, archives] = await Promise.all([entries(root, NOTE_DIRECTORY), entries(root, HISTORY)]);
+    const [documents, archives] = await Promise.all([listNoteFiles(root), entries(root, HISTORY)]);
     const notes = new Map();
     for (const entry of archives) if (entry.isDirectory() && NOTE_ID.test(entry.name)) notes.set(entry.name, false);
-    for (const entry of documents) {
-        const id = NOTE_FILE.exec(entry.name)?.[1];
-        if (entry.isFile() && id) notes.set(id, true);
-    }
+    for (const id of documents.keys()) notes.set(id, true);
     return notes;
 }
 
-async function readNote(root, id) {
+async function readNote(root, id, location) {
     try {
-        const filename = await safePath(root, notePath(id));
+        const filename = await safePath(root, location || await resolveNotePath(root, id));
         const handle = await fs.open(filename, 'r');
         try {
             const stat = await handle.stat();
@@ -94,7 +80,8 @@ async function readRevision(root, id, version) {
     if (data.schemaVersion !== 1 || data.noteId !== id || data.version !== version || !KINDS.has(data.kind)
         || typeof data.time !== 'number' || !Number.isFinite(data.time)
         || typeof data.content !== 'string' || typeof data.label !== 'string'
-        || typeof data.title !== 'string' || data.sha256 !== digest(data.content)) {
+        || typeof data.title !== 'string' || data.sha256 !== digest(data.content)
+        || (data.path !== undefined && noteId(data.path) !== id)) {
         throw new Error('笔记历史版本校验失败：' + version);
     }
     return data;
@@ -120,24 +107,27 @@ async function newestRevision(root, id) {
     }
 }
 
-async function record(root, id, content, kind, label = '') {
+async function record(root, id, content, kind, label = '', location) {
     notePath(id);
     if (!KINDS.has(kind) || typeof content !== 'string' || Buffer.byteLength(content) > MAX_NOTE_BYTES) {
         throw new Error('无效的历史版本或笔记超过 1 MiB。');
     }
     const sha256 = digest(content);
+    const locationPath = location || await resolveNotePath(root, id);
+    if (noteId(locationPath) !== id) throw new Error('笔记路径与 ID 不一致');
     const latest = kind === 'save' ? await newestRevision(root, id) : undefined;
-    if (latest?.sha256 === sha256) return latest.version;
+    if (latest?.sha256 === sha256 && (latest.path || notePath(id)) === locationPath) return latest.version;
     const directory = await storage.directory(root, 'note-history', id);
     // Sort in write order even when two checkpoints have the same clock tick.
     const [last] = await revisionIds(root, id);
     const time = Date.now();
     const version = Math.max(time, last ? Number(last.slice(0, 13)) + 1 : 0) + '-' + randomBytes(8).toString('hex');
     await storage.writeJson(path.join(directory, version + '.json'), {
-        schemaVersion: 1, noteId: id, version, time, kind, label, title: titleOf(content, id), sha256, content
+        schemaVersion: 1, noteId: id, version, time, kind, label, title: titleOf(content, id), sha256, content,
+        path: locationPath
     });
     return version;
 }
 
-module.exports = { noteId, notePath, listNotes, readNote, listRevisions, readRevision, newestRevision, record, titleOf, digest,
+module.exports = { noteId, notePath, resolveNotePath, listNotes, readNote, listRevisions, readRevision, newestRevision, record, titleOf, digest,
     REVISION_SCHEME, revisionUri };

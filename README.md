@@ -188,6 +188,8 @@ end
 
 在标题行悬停，点击「打开或创建笔记」，也可以用右键菜单中的「打开或创建设计笔记」。扩展把 Markdown 保存在工作区的 `docs/design-notes/` 中，并在标记末尾写入形如 `[note:nt_7a9c3f2d10]` 的短 ID。已有的 UUID 笔记也可以直接打开。保存源码和笔记后，标题可以独立改名。把同一 ID 附在同一工作区内的 RTL、断言或测试标记上，就可以从多处阅读同一份说明。
 
+需要按源码目录整理新笔记时，可启用 `svtools.note.sourceLayout`；新 ID 会包含源码文件名，正文和侧车文件按源码相对目录存放。CLI 可用 `note add --note-layout source` 选择同样的布局。旧笔记保持原 ID 与路径，用户可自行选择工程采用的布局。
+
 区域标记使用 VS Code 的缩进折叠。如果另一个语言扩展接管了折叠，可在工作区设置中将 `editor.foldingStrategy` 设为 `indentation`。
 
 运行「SV Tools: 文档历史」，也可在笔记或 RTL 标题行用右键菜单打开。面板支持按模块筛选和按笔记标题、源码路径、ID 搜索。选中版本后，可与当前稿或任意另一版打开 VS Code Diff。
