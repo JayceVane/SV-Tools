@@ -1,6 +1,6 @@
 ---
 name: svtools-design
-description: 用独立的分层伪 SystemVerilog 建立新设计或提炼已有工程的架构，检查接口契约，生成架构图与可逐层核验的 HTML／PDF 报告，并将设计笔记绑定到 HDL 注释、选区或具名块。
+description: 用独立的分层伪 SystemVerilog 建立新设计或提炼已有工程的架构，检查接口契约，生成架构图与可逐层核验的 HTML／PDF 报告；将设计笔记绑定到 HDL 注释、选区或具名块，并把笔记与仿真运行定版成设计讲解清单。
 ---
 
 # 架构与设计笔记
@@ -8,6 +8,7 @@ description: 用独立的分层伪 SystemVerilog 建立新设计或提炼已有�
 调用方式沿用 `svtools-agent`。先按任务选模式：
 
 - **Note／源码局部说明**：直接读取[富文本 Note 与源码锚点](references/note-anchors.md)，使用注释、选区或具名块锚点；不要求建立伪 SV 工作区或导出架构报告。
+- **设计讲解**：把 Note 与一次真实仿真运行定版成 `svtools.review.json` 的一条规则，再校验并与新鲜度核对，读取[设计讲解清单](references/review.md)。读者随后在编辑器执行「SV Tools: 打开设计讲解」。
 - **新架构或事后架构报告**：执行下方建模流程。
 
 架构设计和事后架构报告均先建立独立的伪 SystemVerilog 工作区。用模块层级和 `interface/modport` 表达功能分块、接口方向与关键数据路径，叶子模块可保留实现桩。事后报告以原工程为取证来源，将关键虚拟模块及接口映射到实际 RTL 实例、BD 或 IP。

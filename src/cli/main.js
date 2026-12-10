@@ -66,6 +66,10 @@ const help=`SV Tools headless CLI (API 1)
   note update --note <id> --expect <etag> [--body <markdown>|--topic <name>]
   note reanchor --note <id> --expect <etag> --file <hdl> --offset <utf16> [--end <utf16>] [--symbol]
   note export [--note <id>|--topic <name>] [--format md|html|pdf] [--out <dir>] [--final]
+  review validate|list                 校验或列举 svtools.review.json
+  review check                         核对清单引用的文件、定版 Note 与运行快照是否仍当前
+  review pin --note <id> [--run <run.json>] [--anchor <file>:<line>] [--testbench <file>]
+             [--check-line <n>] [--artifact <path>...]
   wave signals --file <vcd> [--query <q>] [--scope <s>] [--role input|output|inout|internal]
               [--min-width <n>] [--max-width <n>] [--limit <n>]
   wave values --file <vcd> --signals <a,b> --at <ticks|10ns>
@@ -99,7 +103,8 @@ function argumentsFor(argv) {
     const options=Object.fromEntries(strings.map(name=>[name,{type:'string'}]));
     for(const name of ['help','version','json','write','check','fold-ports','force','bitstream']) options[name]={type:'boolean'};
     for(const name of ['note','note-layout','body','topic','expect','engine','browser']) options[name]={type:'string'};
-    for(const name of ['severity','vlnv','target','language']) options[name]={type:'string'};
+    for(const name of ['severity','vlnv','target','language','anchor','testbench','check-line']) options[name]={type:'string'};
+    options.artifact={type:'string',multiple:true};
     options.copy={type:'boolean'};
     for(const name of ['seed','configuration','case-results'])options[name]={type:'string'};
     options.parameter={type:'string',multiple:true};
@@ -111,7 +116,7 @@ function argumentsFor(argv) {
     try { parsed=parseArgs({args:argv,options,allowPositionals:true,strict:true}); }
     catch(error) { fail('INVALID_ARGUMENT',error.message); }
     const input={...parsed.values};
-    for(const [from,to] of [['timeout','timeoutMs'],['log-index','logIndex'],['max-paths','maxPaths'],['sim-top','simTop'],['source','sources'],['target-fileset','filesetTarget'],['clock-edge','clockEdge'],['min-width','minWidth'],['max-width','maxWidth'],['at-b','atB'],['max-values','maxValues'],['boundary-layout','boundaryLayout'],['repo-add','repoAdd'],['repo-remove','repoRemove']]) if(input[from]!==undefined) {input[to]=input[from]; delete input[from];}
+    for(const [from,to] of [['timeout','timeoutMs'],['log-index','logIndex'],['max-paths','maxPaths'],['sim-top','simTop'],['source','sources'],['target-fileset','filesetTarget'],['clock-edge','clockEdge'],['min-width','minWidth'],['max-width','maxWidth'],['at-b','atB'],['max-values','maxValues'],['boundary-layout','boundaryLayout'],['repo-add','repoAdd'],['repo-remove','repoRemove'],['check-line','checkLine'],['artifact','artifacts']]) if(input[from]!==undefined) {input[to]=input[from]; delete input[from];}
     for(const field of ['timeoutMs','offset','end','limit','logIndex','maxPaths','jobs','depth','maxValues','revision']) if(input[field]!==undefined) {
         if(!/^\d+$/.test(input[field]) || !Number.isSafeInteger(Number(input[field]))) fail('INVALID_ARGUMENT',field+'必须为非负整数');
         input[field]=Number(input[field]);
@@ -134,7 +139,7 @@ async function run(argv) {
         const [command,action,id,...extra]=positionals; let output;
         if(extra.length) fail('INVALID_ARGUMENT','位置参数过多');
         if(command!=='format' && (input.write || input.check)) fail('INVALID_ARGUMENT','--write与--check仅用于format');
-        const grouped=['project','task','design','wave','note','struct','rtl','circuit','simulate','elaborate'];
+        const grouped=['project','task','design','wave','note','review','struct','rtl','circuit','simulate','elaborate'];
         operation=grouped.includes(command)?command+(action?'.'+action:''):command;
         if(command==='doctor' && !action) output=await services.doctor(input);
         else if(command==='project' && !id && ['list','inspect'].includes(action)) output=await services[action==='list'?'projects':'inspect'](input);
@@ -154,6 +159,7 @@ async function run(argv) {
             output=await vivadoAssets.command(action,id,input);
         }
         else if(command==='note' && !id) output=await require('../design/note-service').command(action, input);
+        else if(command==='review' && !id && ['validate','list','check','pin'].includes(action)) output=await require('../design/review-service').command(action, input);
         else if(!id && (command==='struct' && action==='parse' || command==='design' && action==='lower')) output=await require('../design/struct').command(action, input);
         else if(command==='design' && action==='plan' && !id) output=await workflow.createPlan(input);
         else if(command==='design' && action==='plan-report' && !id) output=await workflow.planReport(input);
