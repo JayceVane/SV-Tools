@@ -6,6 +6,7 @@
 | --- | --- |
 | 工程与文件集、格式化、Icarus/xvlog 检查、编译与仿真、模块例化与测试台生成、电路追踪、后台任务 | [通用参数、JSON 与退出码](core-cli.md) |
 | 设计笔记的创建、检索与导出 | [Note 与源码锚点](../../svtools-design/references/note-anchors.md) |
+| 设计讲解清单的定版、校验与新鲜度核对 | [设计讲解清单](../../svtools-design/references/review.md) |
 | Vivado 概览、运行、报告、日志和警告 | [Vivado 工程与运行](../../svtools-vivado/references/runs.md) |
 | Vivado IP Catalog、参数配置、Block Design | [Vivado IP 与 Block Design](../../svtools-vivado/references/assets.md) |
 | 分层伪 SV、架构文档导出和结构分析 | [架构 CLI](../../svtools-design/references/cli.md) |

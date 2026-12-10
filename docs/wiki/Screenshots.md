@@ -1,8 +1,8 @@
 # 界面图解与操作入口
 
-## 4.3 候选版：在 VS Code 里实际操作
+## 4.3 起：在 VS Code 里实际操作
 
-下面六张是 **4.3 候选构建在真实 VS Code 扩展开发宿主中的完整窗口截图**，没有用设计稿替代界面。架构和笔记使用仓库公开的 `example/struct-packet-hub`；设计讲解使用 `example/backpressure-review`，由真实 Icarus 运行两种激励后载入。两组演示都与用户工程隔离。GitHub Wiki 会把整窗图缩小；**点击图片或表中的图名可打开 1442×901 原图**，按旁边的文字寻找控件。
+下面六张是 **4.3.1 在真实 VS Code 中的完整窗口截图**，没有用设计稿替代界面。架构和笔记使用仓库公开的 `example/struct-packet-hub`；设计讲解使用 `example/backpressure-review`，由真实 Icarus 运行两种激励后载入。两组演示都与用户工程隔离。GitHub Wiki 会把整窗图缩小；**点击图片或表中的图名可打开 1442×901 原图**，按旁边的文字寻找控件。
 
 | 想看什么 | 从画面里找哪里 | 跟图操作 |
 | --- | --- | --- |
@@ -15,9 +15,9 @@
 
 [![4.3 设计讲解：同为 PASS，目标场景覆盖不同](https://raw.githubusercontent.com/wiki/JayceVane/SV-Tools/images/design-review-coverage-4.3-host.jpg)](https://raw.githubusercontent.com/wiki/JayceVane/SV-Tools/images/design-review-coverage-4.3-host.jpg)
 
-这些图展示候选版行为，不表示 4.2.1 安装版已有对应入口。截图中可见的 VS Code 提示或源码诊断属于演示宿主当时状态；请以页面中的架构、笔记和复核内容为准。文件名、尺寸、SHA-256 和来源见[截图清单](https://raw.githubusercontent.com/wiki/JayceVane/SV-Tools/images/manifest.json)。
+这些图展示 4.3 起的界面行为。截图中可见的 VS Code 提示或源码诊断属于演示宿主当时状态；请以页面中的架构、笔记和复核内容为准。文件名、尺寸、SHA-256 和来源见[截图清单](https://raw.githubusercontent.com/wiki/JayceVane/SV-Tools/images/manifest.json)。
 
-### 4.3 地址编辑器：已安装候选包
+### 4.3 地址编辑器：已安装包
 
 [![Cell、从设备接口与可编辑地址字段](https://raw.githubusercontent.com/wiki/JayceVane/SV-Tools/images/vivado-address-editor-4.3-installed.jpg)](https://raw.githubusercontent.com/wiki/JayceVane/SV-Tools/images/vivado-address-editor-4.3-installed.jpg)
 

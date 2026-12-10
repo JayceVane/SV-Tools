@@ -252,4 +252,4 @@ async function pinFromEditor(vscode, note) {
     });
 }
 
-module.exports = { findDesignNote, preparePin, savePin, pinFromEditor };
+module.exports = { findDesignNote, preparePin, savePin, pinFromEditor, suggestCheckLine };

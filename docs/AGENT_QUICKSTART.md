@@ -1,4 +1,4 @@
-# SV Tools Agent 4.3.0
+# SV Tools Agent 4.3.1
 
 适用 Windows x64 和 Node.js 22 或 24。解压 ZIP 后在 PowerShell 中进入解压目录，也可把该目录加到 PATH。Icarus 和 Vivado 用到时再安装，Vivado 需要相应的器件支持和许可。
 

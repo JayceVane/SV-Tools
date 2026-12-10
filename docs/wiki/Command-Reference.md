@@ -2,7 +2,7 @@
 
 在命令面板搜索下表中文名称。英文界面显示相应英文名称；命令ID用于快捷键配置和定位入口。
 
-设计笔记与架构查看器入口属于 4.3 候选版，需匹配构建；当前正式安装基线为 4.2.1。
+设计笔记、架构查看器与设计讲解入口自 4.3 起提供；当前正式安装基线为 4.3.1。
 
 `Shift+Alt+F`是VS Code的格式化文档快捷键。下列代码生成快捷键在Verilog/SystemVerilog编辑器内生效；macOS用Cmd替代Ctrl。
 
@@ -64,9 +64,9 @@
 | 添加到SV Tools工程 | — | `svtools.project.addToProject` |
 | 在工程中追踪信号 | — | `svtools.project.trace` |
 | 刷新SV Tools工程 | — | `svtools.project.refresh` |
-| 打开架构查看器（4.3 候选版） | — | `svtools.design.architecture` |
-| 打开设计讲解（4.3 候选版） | — | `svtools.design.review` |
-| 打开或创建设计笔记（4.3 候选版） | — | `svtools.note.open` |
+| 打开架构查看器 | — | `svtools.design.architecture` |
+| 打开设计讲解 | — | `svtools.design.review` |
+| 打开或创建设计笔记 | — | `svtools.note.open` |
 | 将设计笔记绑定到选区 | — | `svtools.note.linkSelection` |
 | 将设计笔记绑定到具名块 | — | `svtools.note.linkBlock` |
 | 用富文本编辑设计笔记 | — | `svtools.note.editRich` |

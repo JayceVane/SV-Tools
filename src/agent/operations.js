@@ -27,6 +27,7 @@ const wave = require('./wave');
 
 const capabilities = ['doctor','project.list','project.inspect','project.create','project.add','project.set-top','project.remove','project.move','project.set-constraint-target','format.preview','format.check','format.write','lint','simulate','elaborate','rtl.instantiate','rtl.testbench','circuit.trace','vivado.status','vivado.report','vivado.run','vivado.tcl','task.start','task.list','task.status','task.logs','task.cancel','design.plan-report','design.plan','design.tasks','design.claim','design.submit','design.return','design.review','design.evidence','design.arch','design.scaffold','design.render','design.check','design.diff','design.report','wave.signals','wave.values','wave.changes','wave.edges','wave.glitches','wave.stats','wave.timeline','wave.sample','wave.diff','wave.export',
     'design.export','note.add','note.list','note.get','note.update','note.reanchor','note.search','note.check','note.export','struct.parse','design.lower',
+    'review.validate','review.list','review.check','review.pin',
     ...require('./vivado-assets').capabilities];
 async function locateIverilog(options) {
     const executable = process.platform === 'win32' ? 'iverilog.exe' : 'iverilog';
