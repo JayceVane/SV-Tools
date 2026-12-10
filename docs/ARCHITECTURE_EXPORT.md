@@ -128,3 +128,62 @@ HTML 由 Node.js 生成。ELK 给出卡片和连线的位置，SVTools 渲染为
 | 架构证据包 | `design report`。打包 SVG、PNG、`architecture.json`、`architecture.md` 和 `report.json`。 |
 
 实现入口见[架构导出器](../src/design/architecture-export.js)。版式细节见[架构视觉规范](ARCHITECTURE_VISUAL.md)，CLI 参数见[架构 CLI](../skills/svtools-design/references/cli.md)。
+
+## 8. 架构模型字段与诊断细节
+
+本节收纳技能参考不再展开的实现层细节：字段语义、渲染布局与诊断判定。操作手册只保留判定字段，这里供实现与排障使用。
+
+### 8.1 `design arch` 的 `data` 字段
+
+`data` 按当前任务读取以下字段，不把成功生成等同于结构通过：
+
+- 身份：`schemaVersion`、`stage=source`、`top`、`designId`、`archSha256`（`modelSha256` 同义）、`contextRevision`、`sourceFiles[]{path,sha256}`。注意 `design export` 使用 `revision`，这里使用 `contextRevision`。
+- 接口与实例：`modules[]` 给模块端口和参数，`instances[]` 给顶层实例、端口、来源及 `status=resolved|unresolved`。`implementation=blackbox|collapsed` 区分实现桩与折叠实现；黑盒／空桩不表示功能已实现。
+- 束与连接：`bundles[]` 是端口前缀分组，只有 `--fold-ports` 渲染才折叠，不改变 `ports[]` 事实；混合方向显示 inout 不证明电气方向。`interfaces[]` 保留端点、成员、位宽及实际端口名；`direction=connection` 仅表示共享网络相连，其成员方向未知，检查 `bindings[]`，不把布局起点当驱动端。
+- 图：`graph.nodes[]/edges[]` 保存边界／实例及真实端点、位宽、网络名，`graph.stats` 汇总结构；按身份追连接，不能仅凭图形邻近推断。
+- 问题：`unresolved[]` 指未声明子模块及来源，不补造接口；`checks[]` 是结构诊断；`limitations[]` 说明未综合、未展开子层等范围，验收时必须核对。
+
+### 8.2 引擎与快照
+
+`design arch` 从已捕获文本建立隔离快照，字面量 include 改写到快照，源码位置映射回原文件；宏 include 返回 `UNSUPPORTED_INCLUDE`；未捕获的初始化数据不从实时工程补读。
+
+Yosys 路径保留空模块和未连接实例；图按顶层实例和边界端口组织，省略顶层运算和存储产生的内部单元。实例盒位宽以参数覆盖后的连接为准，模块接口表保留声明默认值。Yosys 失败时保留 `.svtools/agent/design/runs/<uuid>` 任务目录作为日志 artifact，当前无自动淘汰。
+
+`--depth` 当前固定按顶层实例投影（大于 1 尚未展开子层，在 `limitations[]` 说明）。`--save <name>` 把架构 JSON 写入 `.svtools/agent/design/<name>.json`，同名快照直接覆盖。实例间整体 inout 接口按共享网络生成 `direction=connection` 的架构连接，无须拆开成员；没有确定驱动方向的位仍计入 `graph.stats.ambiguousBits`。
+
+### 8.3 结构诊断的完整语义
+
+- `UNRESOLVED_MODULE`（error）：实例引用工作区未声明的子模块，按无端口盒展示；
+- `UNDRIVEN_INPUT`（error）：input 端口未连接（悬空），或所在网络没有任何驱动（`netNames[]` 给出网络名）；
+- `MULTI_DRIVER`（error）：同一网络被多个输出端口驱动，`drivers[]` 列出全部 `实例/端口`；
+- `UNCONNECTED_PORT`（warning）：output/inout 端口未连接（常见有意悬空，不阻断）；
+- `UNDRIVEN_OUTPUT`（warning）：顶层输出端口没有被任何实例驱动；
+- `WIDTH_MISMATCH`（warning）：连接的网络窄于端口声明，其余位由工具隐式补常量（`connectedWidth`/`declaredWidth`/`implicitBits`）；宽 wire 连窄端口的截断在 Yosys 展开后不可见，不虚构报告。
+
+诊断带源码位置（`source{file,line,column}`，模块端口声明处）；同一源码的检查结果确定。
+
+### 8.4 渲染布局与折叠
+
+`design render` 和 `design report` 都支持 `--boundary-layout auto|ends`，默认 `auto`。两端布局把输入放左侧、输出和独立双向端口放右侧；混合方向的接口表在输入成员过半时靠左，其余靠右。接口表位于同侧普通端口外面，表内逐行保留真实方向。
+
+默认按接口粒度展示；`--detail signals` 显示逐信号端点。只有显式 `--fold-ports` 才折叠实例端口，`--bundle-name <prefix>=<display>` 须与其同时使用。前缀分组不能证明协议识别或功能正确。
+
+`--format svg|png` 默认 SVG；PNG 需要随包的栅格化组件，缺少返回 `TOOL_NOT_FOUND`，回执带 `scale`、像素尺寸与源 SVG 的 `sourceSha256`。中文显示依赖系统字体，报告优先 SVG。边界接口表保留每行真实方向与端口身份；`i/o/io` 相对顶层，悬停可看全称。
+
+`bundles[]` 的分桶启发式：仅当前缀比桶键更长，或前缀与桶键等长且桶键长度 ≥2 时折叠；单字母桶（如 `s_awaddr`）不折叠。折叠只影响渲染，不改变 `ports[]`。
+
+### 8.5 骨架规格与路径安全
+
+`design scaffold` 生成 `typedef struct packed {...} <type>_t;` 虚拟接口、只含 struct 端口的空模块、顶层 struct 总线 wire 与实例化连线。`--spec` 可为规格 JSON 文件路径（相对工作区解析）或内联 JSON（以 `{` 开头）；文件不存在返回 `INVALID_ARGUMENT` 并提示解析后的绝对路径。
+
+`--out` 必须是工作区内的目录（创建后按 realpath 复核，拒绝 symlink/junction 逃逸）；目标文件已存在且无 `--force` 时返回 `FILE_EXISTS`，`--out` 指向已有普通文件或非法路径返回 `INVALID_ARGUMENT`，写入失败返回 `DESIGN_FAILED`。
+
+主设备 `m_`/从设备 `s_` 命名是 Skill 建议而非门禁：不合建议时生成照常成功，并在 `data.suggestions[]` 返回 `{code:"PORT_NAMING",module,port,message}`，不产生 error diagnostics；其余规格问题返回 `INVALID_ARGUMENT`。
+
+整体 inout 的成员方向不在这项检查范围内。`master/slave` 是接口角色，不等同于输出/输入。时钟与复位独立声明，当前 scaffold 仅支持 struct 端口，板级顶层端口需要补充声明。
+
+### 8.6 差异与报告
+
+`design diff` 的 `data.diff` 按身份报告差异：实例按名称、模块与接口按归一化 id、顶层端口按名称、源文件按路径，各维度给出 `added/removed/changed`（`changed` 记录 `{field:{baseline,current}}`，端口按 `名称:方向:位宽` 签名比较）；空骨架（blackbox）变为已实现（collapsed）的实例单独列入 `implemented[]` 与 `summary.implementedInstances`。基线身份（`name/path/archSha256`）随结果返回可追溯。
+
+`design report` 产物包含：同一架构的 `SVG`、`PNG`（2x 栅格化）、`architecture.json`（含 checks 的完整模型）、`architecture.md`（图 + 模块接口分配表 + 接口连接表 + 结构检查表 + 可追溯性）与 `report.json`（产物清单与哈希、导出参数、evidence）。Markdown 表格方向缩写与 SVG 边界接口表一致（端口 `i/o/io`；连接以端点 A 为视角 `o`/`io`/`bus`，`bus` 表示共享网络、成员方向未声明）。
