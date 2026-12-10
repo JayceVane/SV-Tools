@@ -1,1 +1,1 @@
-正式安装基线：**4.2.1 · Windows x64**；标明 4.3 的内容适用于候选构建 · [4.2.1 指南源码](https://github.com/JayceVane/SV-Tools/tree/v4.2.1/docs/wiki) · [安装渠道](https://github.com/JayceVane/SV-Tools/wiki/Getting-Started) · [问题反馈](https://github.com/JayceVane/SV-Tools/issues)
+正式安装基线：**4.3.1 · Windows x64** · [4.3.1 指南源码](https://github.com/JayceVane/SV-Tools/tree/v4.3.1/docs/wiki) · [安装渠道](https://github.com/JayceVane/SV-Tools/wiki/Getting-Started) · [问题反馈](https://github.com/JayceVane/SV-Tools/issues)

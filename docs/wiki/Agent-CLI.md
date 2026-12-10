@@ -1,10 +1,10 @@
 # Agent CLI 与 Skills
 
-用 Agent 或终端检查 RTL、生成架构图、读取波形并组织验证证据。正式安装基线为 [4.2.1 Release](https://github.com/JayceVane/SV-Tools/releases/tag/v4.2.1) 的 Windows x64 Agent ZIP，需要 Node.js 22 或 24。下文标明的 4.3 功能需匹配的 4.3 候选构建。
+用 Agent 或终端检查 RTL、生成架构图、读取波形并组织验证证据。正式安装基线为 [4.3.1 Release](https://github.com/JayceVane/SV-Tools/releases/tag/v4.3.1) 的 Windows x64 Agent ZIP，需要 Node.js 22 或 24。
 
 ```powershell
-Get-FileHash .\svtools-agent-v4.2.1-win32-x64.zip -Algorithm SHA256
-Expand-Archive .\svtools-agent-v4.2.1-win32-x64.zip .\svtools-agent
+Get-FileHash .\svtools-agent-v4.3.1-win32-x64.zip -Algorithm SHA256
+Expand-Archive .\svtools-agent-v4.3.1-win32-x64.zip .\svtools-agent
 Set-Location .\svtools-agent
 .\svtools-agent.cmd doctor --workspace D:\rtl\demo
 .\svtools-agent.cmd project inspect --workspace D:\rtl\demo
@@ -17,6 +17,7 @@ Set-Location .\svtools-agent
 | 工程、格式化、Lint 和后台任务 | `project`、`format`、`lint`、`task` | `svtools-agent` |
 | 设计架构、结构检查和图文报告；4.3 增加 `interface/modport` 分层导出与 `lower` | `design scaffold/arch/check/diff/render/report/export/lower` | `svtools-design` |
 | 4.3 设计笔记、版本和导出 | `note add/list/get/update/check/reanchor/export` | `svtools-design` |
+| 4.3.1 设计讲解清单的定版与新鲜度核对 | `review validate/list/check/pin` | `svtools-design` |
 | 计划、证据和交接；4.3 增加独立架构版本绑定与验证闭环 | `design plan/tasks/claim/submit/evidence/review/return` | `svtools-delivery` |
 | Vivado 创建、综合和报告 | `project create/add/set-top`、`vivado` | `svtools-vivado` |
 | VCD/FST 查询、统计和导出 | `wave` | `svtools-waveform` |

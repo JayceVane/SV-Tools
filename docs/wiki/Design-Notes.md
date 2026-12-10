@@ -1,17 +1,17 @@
-# 跟图写设计笔记、看设计讲解（4.3 候选版）
+# 跟图写设计笔记、看设计讲解
 
-本页对应 **4.3 候选构建**；正式安装版目前仍是 4.2.1。下面的画面来自真实 VS Code 扩展开发宿主，使用仓库公开示例。可从公开的 [4.3 候选源码分支](https://github.com/JayceVane/SV-Tools/tree/feat/v4-3-design-review)开始；该分支的 [CONTRIBUTING.md](https://github.com/JayceVane/SV-Tools/blob/feat/v4-3-design-review/CONTRIBUTING.md) 说明源码环境。你可以先照着做一条笔记，再读设计讲解中的实际仿真结果。
+本页对应 **4.3.1**。下面的画面来自真实 VS Code 扩展，使用仓库公开示例。要从源码开始，按 [CONTRIBUTING.md](https://github.com/JayceVane/SV-Tools/blob/v4.3.1/CONTRIBUTING.md) 准备环境。你可以先照着做一条笔记，再读设计讲解中的实际仿真结果。
 
 ## 先准备两个公开示例
 
-- **写笔记**：从仓库源码的 `example/struct-packet-hub` 复制一份到自己的练习目录，在 VS Code 的 **4.3 候选版扩展宿主** 中打开副本。这样练习创建笔记不会改动仓库原始示例。若从源码开发，按上面的 `CONTRIBUTING.md` 准备依赖，再按 **F5** 启动扩展开发宿主。
+- **写笔记**：从仓库源码的 `example/struct-packet-hub` 复制一份到自己的练习目录，在 VS Code 中打开副本。这样练习创建笔记不会改动仓库原始示例。若从源码开发，按 `CONTRIBUTING.md` 准备依赖，再按 **F5** 启动扩展开发宿主。
 - **看真实仿真**：需要 Node.js 22 或 24、Icarus Verilog 和当前仓库源码。在仓库根目录运行下面的命令；它会编译、运行两种激励，核对日志与 VCD，并在最后打印生成的练习目录。`example/backpressure-review` **只有源文件和题面**，不能直接打开它期待出现设计讲解。
 
 ```powershell
 node scripts/verify-backpressure-review.cjs
 ```
 
-若自动探测不到 Icarus，追加 `--iverilog <Icarus 的 bin 目录>`；Cygwin 构建还可用 `--cygwin <含 cygwin1.dll 的目录>`。将命令最后打印的 `bin/backpressure-review-...` 目录作为 VS Code 工作区打开，确认根目录有 `svtools.review.json`。设计讲解中的运行 A 应显示 `hold_checks=0`，运行 B 应显示 `hold_checks=3`。这是**4.3 候选构建的源码复现方法**，不是 4.2.1 已发布 VSIX 的入口。
+若自动探测不到 Icarus，追加 `--iverilog <Icarus 的 bin 目录>`；Cygwin 构建还可用 `--cygwin <含 cygwin1.dll 的目录>`。将命令最后打印的 `bin/backpressure-review-...` 目录作为 VS Code 工作区打开，确认根目录有 `svtools.review.json`。设计讲解中的运行 A 应显示 `hold_checks=0`，运行 B 应显示 `hold_checks=3`。这是 4.3.1 的源码复现方法；直接安装 VSIX 时跳过生成步骤，打开示例目录即可。
 
 ## 在 RTL 旁边记下“为什么这样写”
 

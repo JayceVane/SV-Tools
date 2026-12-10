@@ -24,7 +24,7 @@ endtask
 
 标量为空位宽列预留空白；没有默认值的长名称、unpacked 维度也参与等号左侧宽度。默认表达式、字符串和注释里的比较符不会成为对齐分隔符。
 
-### 4.3 候选版：普通端口与接口端口的尾逗号
+### 4.3 起：普通端口与接口端口的尾逗号
 
 模块端口表混合 `input` 等普通端口与 `interface.modport` 端口时，普通端口组的尾逗号按列对齐，接口端口保留其类型和 modport，并去掉原有的多余尾空格；最后一个端口不补逗号。仓库 Golden `ex21_axis_afifo_port_commas.sv` 的期望为：
 
@@ -89,4 +89,4 @@ module axis_afifo #(
 .\svtools-format.exe --help
 ```
 
-已发布的 4.2 布局规则见[格式化规范](https://github.com/JayceVane/SV-Tools/blob/v4.2.0/docs/FORMAT_SPEC.md)；4.3 候选版的混合端口案例保存在源码 `example/ex21_axis_afifo_port_commas.sv` 和 `example/target/ex21_axis_afifo_port_commas.sv`，正式发布后按对应 tag 核对。其他输入与人工期望 Golden 见[公开示例](https://github.com/JayceVane/SV-Tools/tree/v4.1.0/example)。
+已发布的 4.2 布局规则见[格式化规范](https://github.com/JayceVane/SV-Tools/blob/v4.2.0/docs/FORMAT_SPEC.md)；4.3的混合端口案例保存在源码 `example/ex21_axis_afifo_port_commas.sv` 和 `example/target/ex21_axis_afifo_port_commas.sv`，正式发布后按对应 tag 核对。其他输入与人工期望 Golden 见[公开示例](https://github.com/JayceVane/SV-Tools/tree/v4.1.0/example)。

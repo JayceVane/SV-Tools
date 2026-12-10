@@ -2,6 +2,17 @@
 
 在工程根目录放置 `svtools.review.json`，从命令面板执行「SV Tools: 打开设计讲解」。已选择工程时，也可以从「设计进展」打开。
 
+## 命令行入口
+
+Agent 不必手写整份清单。用 `review pin` 把一篇已绑定源码锚点的 Note 与一次仿真运行记录定版成一条规则，哈希与文件身份由工具填写：
+
+```powershell
+svtools-agent review pin --workspace . --note nt_reset --run .svtools/agent/review-runs/<id>.json --testbench sim/tb.sv --check-line 42
+svtools-agent review check --workspace .
+```
+
+`review validate` 只校验字段，错误消息给出字段位置；`review list` 列出已有规则；`review check` 逐条核对源码、定版 Note、锚点与运行记录是否仍当前，有问题以退出码 1 结束。`--run` 省略时只接受唯一匹配的运行记录，`--anchor`、`--artifact` 用于多候选时显式选择。字段与错误码见 [设计讲解清单](../skills/svtools-design/references/review.md)。
+
 先选要判断的行为，再按事件查看涉及的结构、前提和检查方法。「查看实际结果」展开当前事件的候选对照。波形取值使用完整实例路径，点击波形链接可定位到采样点。每个事件可为不同候选指定各自的时刻，因此比较的是同一个事务位置。
 
 工程可按功能组织规则。选中跨模块事务的某一步时，页面并列显示关联接口的上游保证、下游前提和源码位置。读者可先核对两侧条件，再展开讲解者的判断。
