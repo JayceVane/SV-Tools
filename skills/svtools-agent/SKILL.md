@@ -22,7 +22,7 @@ description: SV Tools CLI 入口与任务路由：工程、格式化、编译仿
 | 当前任务 | 读取入口 |
 | --- | --- |
 | 工程／文件集、格式化、检查、`simulate`／`elaborate`、模块例化／测试台 `rtl`、电路 `circuit trace`、后台任务 | [通用 CLI](references/core-cli.md) |
-| 架构建模、架构图与报告；Note／源码锚点 | [svtools-design](../svtools-design/SKILL.md)，先选模式 |
+| 架构建模、架构图与报告；Note／源码锚点；设计讲解清单 | [svtools-design](../svtools-design/SKILL.md)，先选模式 |
 | Vivado 工程、运行与报告、IP、Block Design | [svtools-vivado](../svtools-vivado/SKILL.md) |
 | 有波形的仿真失败定位、查询、ΔCycle 取证 | [svtools-waveform](../svtools-waveform/SKILL.md) |
 | RTL 修改、正式设计验证交付、交接与验收 | [svtools-delivery](../svtools-delivery/SKILL.md)，按范围读取 |
