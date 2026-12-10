@@ -1,0 +1,19 @@
+{
+  "schemaVersion": 1,
+  "planId": "demo-v1",
+  "moduleId": "transform",
+  "candidateId": "<current>",
+  "inputs": [
+    {"path": "rtl/transform.sv", "sha256": "<actual>"},
+    {"path": "contracts/transform.architecture.json", "sha256": "<actual>"}
+  ],
+  "verificationInputs": [
+    {"path": "sim/tb.sv", "sha256": "<actual>"},
+    {"path": "verification_plan.md", "sha256": "<actual>"}
+  ],
+  "checks": [
+    {"id": "compile", "status": "passed", "command": ["<actual compiler>", "<actual args>"], "toolVersion": "<actual>", "report": {"path": "<data.receipts.compile.path>", "sha256": "<returned>"}, "log": {"path": "<receipt log>", "sha256": "<actual>"}},
+    {"id": "simulation", "status": "passed", "command": ["<actual simulator>", "<actual args>"], "toolVersion": "<actual>", "report": {"path": "<data.receipts.simulation.path>", "sha256": "<returned>"}, "log": {"path": "<receipt log>", "sha256": "<actual>"}},
+    {"id": "delta-cycle", "status": "passed", "command": ["svtools-agent", "wave", "glitches", "<actual args>"], "toolVersion": "<actual>", "report": {"path": "<delta.json>", "sha256": "<actual>"}, "waveform": {"path": "<same run wave>", "sha256": "<actual>"}, "dispositions": []}
+  ]
+}

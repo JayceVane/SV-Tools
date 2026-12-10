@@ -1,0 +1,33 @@
+{
+  "schemaVersion": 1,
+  "id": "demo-v1",
+  "title": "数据变换架构",
+  "top": "transform",
+  "overview": "输入数据经明确变换后输出；接口与行为以需求表为准。",
+  "clocks": ["clk：上升沿"],
+  "resets": ["rst_n：低有效异步复位，输出归零"],
+  "interfaces": [],
+  "requirements": [{"id": "R1", "text": "复位时输出归零。退出复位后，在时钟上升沿采样输入并输出按位取反值。"}],
+  "modules": [{
+    "id": "transform",
+    "name": "transform",
+    "responsibility": "按规格执行寄存输出的数据变换",
+    "sources": ["rtl/transform.sv", "contracts/transform.architecture.json"],
+    "requirements": ["R1"],
+    "parameters": {"WIDTH": 8},
+    "interfaceVersion": "1",
+    "verificationPlan": {
+      "profile": "rtl",
+      "top": "tb",
+      "engine": "iverilog",
+      "defines": [],
+      "sources": ["sim/tb.sv", "verification_plan.md"],
+      "cases": [{"id": "TC1", "requirements": ["R1"], "minChecks": 1}],
+      "configurations": [{"id": "w8", "parameters": {"WIDTH": 8}, "seeds": ["1"]}]
+    },
+    "dependencies": [],
+    "checks": ["compile", "simulation", "delta-cycle"],
+    "deltaSignals": ["tb.clk", "tb.rst_n", "tb.q"],
+    "deltaWindow": {"from": "0", "to": "end"}
+  }]
+}
