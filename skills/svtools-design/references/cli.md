@@ -40,7 +40,7 @@ svtools-agent design arch --workspace D:/project --top top --depth 1 --save arch
 - `checks[]` 是结构诊断（见 `design check`）；`unresolved[]` 是未声明子模块；`limitations[]` 说明未综合、未展开子层。
 - `bundles[]` 只是前缀分组，只有 `--fold-ports` 才折叠，不改变 `ports[]` 事实；`interfaces[]` 的 `direction=connection` 仅表示共享网络，成员方向未知。
 
-`--depth` 当前只投影顶层实例；`--save <name>` 供 `design diff` 使用。完整字段语义见仓库 `docs/ARCHITECTURE_EXPORT.md`。
+`--depth` 当前只投影顶层实例；`--save <name>` 供 `design diff` 使用。完整字段语义见仓库 `docs/ARCHITECTURE_EXPORT.md`（Agent 包不含 docs/，判定只需上述字段）。
 
 ### design scaffold
 

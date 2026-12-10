@@ -25,7 +25,7 @@ svtools-agent wave diff --workspace <ws> --file broken.vcd --against fixed.vcd -
 svtools-agent wave export --workspace <ws> --file sim/wave.vcd --signals clk,q,model.q --out report --from <t1> --to <t2> --at <错误时刻> --format png
 ```
 
-导出图应有明确时间窗与游标，不能用全程截图代替分析。可复用查看器布局的命名、自动套用及覆盖规则见 [wave export layout](cli.md#wave-export-layout)。
+导出图应有明确时间窗与游标，不能用全程截图代替分析。可复用查看器布局的命名、自动套用及覆盖规则见 [wave export layout](cli.md#导出命令)。
 
 ## 毛刺与异常沿定位
 
