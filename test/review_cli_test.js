@@ -72,7 +72,9 @@ test('review pin 从 Note 与运行记录生成可打开的讲解规则，source
     assert.equal(manifest.rules[0].note.id, note.id);
     assert.ok(manifest.files.some(file => file.path === 'sim/tb.sv'));
 
-    assert.equal((await ok('review', 'list')).rules.length, 1);
+    const listed = (await ok('review', 'list')).rules;
+    assert.deepEqual(listed.map(rule => rule.id), [pinned.rule]);
+    assert.equal(listed[0].module, 'pipe.sv');
     assert.equal((await ok('review', 'validate')).title, '设计讲解');
     assert.equal((await ok('review', 'check')).stale, 0);
 

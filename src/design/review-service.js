@@ -26,7 +26,8 @@ async function readManifest(root) {
 
 function summarize(parsed) {
     return parsed.snapshot.rules.map(rule => ({
-        id: rule.title,
+        id: rule.id,
+        title: rule.title,
         module: rule.module,
         group: rule.group,
         events: rule.events.length,
@@ -49,7 +50,7 @@ async function inspect(root, parsed) {
                 for (const issue of revealed.issues || []) issues.push({ event: event.title, ...issue });
             }
         }
-        rules.push({ title: rule.title, module: rule.module, issues });
+        rules.push({ id: rule.id, title: rule.title, module: rule.module, issues });
     }
     return rules;
 }
