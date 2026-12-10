@@ -149,6 +149,7 @@ jobs:
           npm ci --ignore-scripts --prefix .release-source
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           npm run build:circuit --prefix .release-source
+          npm run build:notes --prefix .release-source
 
       - name: 获取并核验发行附件
         id: package
