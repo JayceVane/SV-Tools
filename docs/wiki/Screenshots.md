@@ -1,8 +1,33 @@
 # 界面图解与操作入口
 
-前五张图来自 **4.1.0 的真实 Webview**，使用公开 RTL / VCD 夹具，覆盖工程管理、波形、电路、信号追踪和图片导出。圆圈数字是指南标注，对照图下操作表使用；它们不是插件控件。
+## 4.3 候选版：在 VS Code 里实际操作
 
-截图只包含扩展内容区域，IDE 外壳、字体和配色可能随宿主设置变化。工程图使用界面快照夹具，未执行 Vivado 任务；波形经过真实 VCD Worker，电路来自公开 RTL 经真实 Yosys 生成的网表。未使用私有工程或生成图片模拟界面。点击图片可查看原始分辨率；来源、版本与 SHA256 见[截图清单](https://raw.githubusercontent.com/wiki/JayceVane/SV-Tools/images/manifest.json)。
+下面六张是 **4.3 候选构建在真实 VS Code 扩展开发宿主中的完整窗口截图**，没有用设计稿替代界面。架构和笔记使用仓库公开的 `example/struct-packet-hub`；设计讲解使用 `example/backpressure-review`，由真实 Icarus 运行两种激励后载入。两组演示都与用户工程隔离。GitHub Wiki 会把整窗图缩小；**点击图片或表中的图名可打开 1442×901 原图**，按旁边的文字寻找控件。
+
+| 想看什么 | 从画面里找哪里 | 跟图操作 |
+| --- | --- | --- |
+| [架构总图](https://raw.githubusercontent.com/wiki/JayceVane/SV-Tools/images/architecture-overview-4.3-host.jpg) | 左边章节与中间实例连线 | [打开架构并下钻](https://github.com/JayceVane/SV-Tools/wiki/Architecture-Design) |
+| [接口成员方向](https://raw.githubusercontent.com/wiki/JayceVane/SV-Tools/images/architecture-interface-4.3-host.jpg) | `enqueue` 接口束与 `packet_link.sink` 成员 | [核对方向和位宽](https://github.com/JayceVane/SV-Tools/wiki/Architecture-Design) |
+| [源码旁的 Note](https://raw.githubusercontent.com/wiki/JayceVane/SV-Tools/images/design-note-anchor-4.3-host.jpg) | RTL 行旁的徽章与右边正文 | [给选区绑定设计笔记](https://github.com/JayceVane/SV-Tools/wiki/Design-Notes) |
+| [富文本笔记](https://raw.githubusercontent.com/wiki/JayceVane/SV-Tools/images/design-note-rich-4.3-host.jpg) | 排版后的标题、正文和列表 | [编辑并保存笔记](https://github.com/JayceVane/SV-Tools/wiki/Design-Notes) |
+| [两次运行的计数](https://raw.githubusercontent.com/wiki/JayceVane/SV-Tools/images/design-review-results-4.3-host.jpg) | `received`、`stalled_edges`、`hold_checks` | [读取仿真结果](https://github.com/JayceVane/SV-Tools/wiki/Design-Notes) |
+| [通过与未触发](https://raw.githubusercontent.com/wiki/JayceVane/SV-Tools/images/design-review-coverage-4.3-host.jpg) | 运行 A 的“目标场景未触发”与运行 B 的“当前检查通过” | [判断目标场景是否测到](https://github.com/JayceVane/SV-Tools/wiki/Design-Notes) |
+
+[![4.3 设计讲解：同为 PASS，目标场景覆盖不同](https://raw.githubusercontent.com/wiki/JayceVane/SV-Tools/images/design-review-coverage-4.3-host.jpg)](https://raw.githubusercontent.com/wiki/JayceVane/SV-Tools/images/design-review-coverage-4.3-host.jpg)
+
+这些图展示候选版行为，不表示 4.2.1 安装版已有对应入口。截图中可见的 VS Code 提示或源码诊断属于演示宿主当时状态；请以页面中的架构、笔记和复核内容为准。文件名、尺寸、SHA-256 和来源见[截图清单](https://raw.githubusercontent.com/wiki/JayceVane/SV-Tools/images/manifest.json)。
+
+### 4.3 地址编辑器：已安装候选包
+
+[![Cell、从设备接口与可编辑地址字段](https://raw.githubusercontent.com/wiki/JayceVane/SV-Tools/images/vivado-address-editor-4.3-installed.jpg)](https://raw.githubusercontent.com/wiki/JayceVane/SV-Tools/images/vivado-address-editor-4.3-installed.jpg)
+
+这张图来自实际安装的 VSIX，使用独立创建的 Vivado `design_axi` 工程。按表头从左到右可找到 `/gpio`、`/gpio/S_AXI`、映射段名以及偏移和范围输入框；填写位置与表头一一对应。操作步骤见[地址编辑器](https://github.com/JayceVane/SV-Tools/wiki/Vivado#地址编辑器43)。
+
+## 4.1 正式版：工程、波形与电路
+
+以下前五张图来自 **4.1.0 的真实 Webview**，使用公开 RTL / VCD 夹具，覆盖工程管理、波形、电路、信号追踪和图片导出。圆圈数字是指南标注，对照图下操作表使用；它们不是插件控件。
+
+4.1 图只包含扩展内容区域，IDE 外壳、字体和配色可能随宿主设置变化。工程图使用界面快照夹具，未执行 Vivado 任务；波形经过真实 VCD Worker，电路来自公开 RTL 经真实 Yosys 生成的网表。未使用私有工程或生成图片模拟界面。点击图片可查看原始分辨率；来源、版本与 SHA256 见[截图清单](https://raw.githubusercontent.com/wiki/JayceVane/SV-Tools/images/manifest.json)。
 
 ## 1. 单侧边栏管理工程
 

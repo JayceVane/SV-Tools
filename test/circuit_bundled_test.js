@@ -42,6 +42,18 @@ test('真实Slang保留异步存储器与外部读寄存器，展示隐藏无效
     assert.equal(await fs.readFile(original, 'utf8'), text);
 });
 
+test('依赖文件没有时间标度时，后续文件的 timeunit 仍能通过真实 Slang 编译', { timeout: 30000 }, async t => {
+    const root = await fs.mkdtemp(path.join(os.tmpdir(), 'svtools-timescale-'));
+    t.after(() => fs.rm(root, { recursive: true, force: true }));
+    await fs.writeFile(path.join(root, 'half.sv'), 'module half(input wire a, output wire y); assign y = a; endmodule\n');
+    await fs.writeFile(path.join(root, 'full.sv'), ' timeunit 1ns;\n timeprecision 1ps;\nmodule full(input wire a, output wire y); half u(.a(a), .y(y)); endmodule\n');
+    const manager = createToolTaskManager(), task = manager.start('timescale-test');
+    t.after(async () => { task.cancel(); await task.finish({ keepArtifacts: true }); await manager.dispose(); });
+    const generated = await runYosysCircuit({ task, executable: 'bundled', frontend: 'slang', top: 'full',
+        sources: ['half.sv', 'full.sv'], sourceRoot: root, outputBase: path.join(root, 'tasks') });
+    assert.ok(JSON.parse(await fs.readFile(generated.filePath, 'utf8')).modules.full);
+});
+
 for (const frontend of ['verilog', 'slang']) test(`内置 ${frontend} 无 PATH 工具完成含空格/中文路径、宏、相对 readmem 和脏正文回映射`, { timeout: 30000 }, async t => {
     const root = await fs.mkdtemp(path.join(os.tmpdir(), 'svtools-bundled-'));
     const workspace = path.join(root, 'workspace'), sources = path.join(root, 'RTL space 中文');

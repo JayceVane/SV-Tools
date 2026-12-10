@@ -284,7 +284,7 @@ pub fn align_module_port(
 
     let ports_txt = ports_trimmed;
     let re_port = Regex::new(
-        r#"(?m)^[ \t]*(?P<dir>[\w\.]+)[ \t]+(?P<var>var|ref\b)?[ \t]*(?P<type>[\w\:]+\b)?[ \t]*(?P<sign>signed|unsigned\b)?[ \t]*(?P<bw>(?:\[[\w\*\(\)\/><\:\-\+`\$\s]+\][ \t]*)*)[ \t]*(?P<ports>(?P<port1>\w+)(?:[ \t]*,[ \t]*\w+)*)[ \t]*(?P<comment>,?.*)"#,
+        r#"(?m)^[ \t]*(?P<dir>[\w\.]+)[ \t]+(?P<var>var|ref\b)?[ \t]*(?P<type>[\w\:]+\b)?[ \t]*(?P<sign>signed|unsigned\b)?[ \t]*(?P<bw>(?:\[[\w\*\(\)\/><\:\-\+`\$\s]+\][ \t]*)*)[ \t]*(?P<ports>\w+(?:[ \t]*,[ \t]*\w+)*)[ \t]*(?P<comment>,?.*)"#,
     )
     .unwrap();
 
@@ -327,19 +327,6 @@ pub fn align_module_port(
         }
     }
     let len_bw: usize = len_bw_a.iter().sum::<usize>() + 2 * len_bw_a.len();
-
-    // Calculate port name column width
-    let mut max_port_len: usize = 0;
-    for d in &decl {
-        let mut s = d.name("ports").unwrap().as_str().trim().to_string();
-        if s.ends_with(',') {
-            s = s[..s.len() - 1].trim().to_string();
-        }
-        if s.contains(',') {
-            s = d.name("port1").unwrap().as_str().to_string();
-        }
-        max_port_len = max_port_len.max(s.len());
-    }
 
     // Python-style alignment with dedicated columns for var/type/sign/bw
     // Each column has a fixed width; lines without content in a column still reserve the space.
@@ -412,154 +399,135 @@ pub fn align_module_port(
 
     // Rewrite each port line with alignment
     let lines: Vec<&str> = txt_port.split('\n').collect();
+    let port_indent = indent.repeat(ilvl + 1);
+    let mut port_lines = Vec::with_capacity(lines.len());
+    let mut comma_column = 0;
 
     for (i, orig_line) in lines.iter().enumerate() {
         let l = orig_line.trim();
 
-        if options.ignore_tick() && l.starts_with('`') {
-            txt_new.push_str(&format!("{}{}\n", indent.repeat(ilvl + 1), l));
-        } else if (i != lines.len() - 1 && i != 0 && (options.strip_empty_line() || !l.is_empty()))
-            || !l.is_empty()
-        {
-            if let Some(m_port) = re_port.captures(l) {
-                if options.reindent_only() {
-                    txt_new.push_str(&format!("{}{}\n", indent.repeat(ilvl + 1), l));
-                } else {
-                    let mut l_new = format!("{}", indent.repeat(ilvl + 1));
-                    let dir = m_port.name("dir").unwrap().as_str();
-
-                    if PORT_DIRS.contains(&dir) {
-                        // Build prefix with fixed column widths
-                        l_new.push_str(&format!("{:<width$}", dir, width = len_dir));
-
-                        let var = m_port.name("var").map(|x| x.as_str());
-                        let tp = m_port.name("type").map(|x| x.as_str().trim()).unwrap_or("");
-                        let sign = m_port.name("sign").map(|x| x.as_str().trim()).unwrap_or("");
-                        let bw_raw = m_port.name("bw").map(|x| x.as_str()).unwrap_or("");
-
-                        // Var column: fixed width if any line has var
-                        if has_var {
-                            if let Some(v) = var {
-                                l_new.push_str(&format!(" {:<width$}", v, width = len_var));
-                            } else {
-                                l_new.push_str(&format!(" {:width$}", "", width = len_var));
-                            }
-                        }
-
-                        // Type column: fixed width if any line has standard type
-                        if has_type {
-                            if ["reg", "wire", "logic"].contains(&tp) {
-                                l_new.push_str(&format!(" {:<width$}", tp, width = len_type));
-                            } else if !tp.is_empty() {
-                                // User-defined type - put in same column
-                                l_new.push_str(&format!(" {:<width$}", tp, width = len_type));
-                            } else {
-                                l_new.push_str(&format!(" {:width$}", "", width = len_type));
-                            }
-                        }
-
-                        // Sign if present
-                        if !sign.is_empty() {
-                            l_new.push_str(&format!(" {}", sign));
-                        }
-
-                        // Bit-width: fixed width for aligned brackets
-                        if !bw_raw.is_empty() {
-                            let bw_clean = crate::source_scan::without_code_whitespace(bw_raw);
-                            let mut bw_s = String::new();
-                            for (bi, inner) in Regex::new(r"\[(.+?)\]")
-                                .unwrap()
-                                .find_iter(&bw_clean)
-                                .enumerate()
-                            {
-                                let content = &inner.as_str()[1..inner.as_str().len() - 1];
-                                let w = len_bw_a.get(bi).unwrap_or(&0);
-                                bw_s.push_str(&format!("[{:>width$}]", content, width = w));
-                            }
-                            l_new.push_str(&format!(" {:<width$}", bw_s, width = len_bw));
-                        } else if len_bw > 0 {
-                            // Reserve space for bw column
-                            l_new.push_str(&format!(" {:width$}", "", width = len_bw));
-                        }
-
-                        // Pad to max_prefix_len + 1 space before port name
-                        let current_len = l_new.len() - indent.repeat(ilvl + 1).len();
-                        if current_len < max_prefix_len {
-                            l_new.push_str(&format!(
-                                "{:width$}",
-                                "",
-                                width = max_prefix_len - current_len
-                            ));
-                        }
-                        l_new.push(' ');
-                    } else {
-                        // Interface port（如 `axi_if.master axi`）：类型与端口名之间
-                        // 至少保留一个空格；同一列表中若有方向端口，则对齐到其前缀列。
-                        let width = (max_prefix_len + 1).max(dir.len() + 1);
-                        l_new.push_str(&format!("{:<width$}", dir, width = width));
-                    }
-
-                    // Port list
-                    let ports_raw = m_port.name("ports").unwrap().as_str();
-                    let comment_raw = m_port.name("comment").map(|x| x.as_str()).unwrap_or("");
-                    let has_trailing_comma = comment_raw.trim_start().starts_with(',');
-                    let comment = if has_trailing_comma {
-                        comment_raw
-                            .trim_start()
-                            .strip_prefix(',')
-                            .unwrap_or(comment_raw)
-                            .trim_start()
-                    } else {
-                        comment_raw
-                    };
-                    let port_name = m_port.name("port1").unwrap().as_str();
-                    let ports_str = if ports_raw.contains(',') {
-                        ports_raw
-                            .split(',')
-                            .map(|p| p.trim())
-                            .collect::<Vec<_>>()
-                            .join(", ")
-                    } else {
-                        port_name.to_string()
-                    };
-
-                    if has_trailing_comma {
-                        if options.align_comma() {
-                            l_new.push_str(&ports_str);
-                            if ports_str.len() < max_port_len {
-                                l_new.push_str(&format!(
-                                    "{:width$}",
-                                    "",
-                                    width = max_port_len - ports_str.len()
-                                ));
-                            }
-                        } else {
-                            l_new.push_str(&ports_str);
-                        }
-                        if i != lines.len() - 1 {
-                            l_new.push(',');
-                        }
-                    } else {
-                        l_new.push_str(&ports_str);
-                    }
-
-                    if !comment.is_empty() {
-                        l_new.push_str(&format!(" {}", comment));
-                    }
-                    if has_trailing_comma && i != lines.len() - 1 {
-                        txt_new.push_str(&format!("{}\n", l_new));
-                    } else {
-                        txt_new.push_str(&format!(
-                            "{}\n",
-                            l_new.trim_end_matches(|c| c == ' ' || c == '\t')
-                        ));
-                    }
-                }
-            } else {
-                let l_new = format!("{}{}", indent.repeat(ilvl + 1), l);
-                txt_new.push_str(&format!("{}\n", l_new.trim_end()));
-            }
+        if l.is_empty() && (i == 0 || i == lines.len() - 1 || !options.strip_empty_line()) {
+            continue;
         }
+        let mut l_new = port_indent.clone();
+        let captures = if options.reindent_only() || (options.ignore_tick() && l.starts_with('`')) {
+            None
+        } else {
+            re_port.captures(l)
+        };
+        let Some(m_port) = captures else {
+            l_new.push_str(l);
+            port_lines.push((l_new, false, ""));
+            continue;
+        };
+        let dir = m_port.name("dir").unwrap().as_str();
+
+        if PORT_DIRS.contains(&dir) {
+            // Build prefix with fixed column widths
+            l_new.push_str(&format!("{:<width$}", dir, width = len_dir));
+
+            let var = m_port.name("var").map(|x| x.as_str());
+            let tp = m_port.name("type").map(|x| x.as_str().trim()).unwrap_or("");
+            let sign = m_port.name("sign").map(|x| x.as_str().trim()).unwrap_or("");
+            let bw_raw = m_port.name("bw").map(|x| x.as_str()).unwrap_or("");
+
+            // Var column: fixed width if any line has var
+            if has_var {
+                if let Some(v) = var {
+                    l_new.push_str(&format!(" {:<width$}", v, width = len_var));
+                } else {
+                    l_new.push_str(&format!(" {:width$}", "", width = len_var));
+                }
+            }
+
+            // Type column: fixed width if any line has standard type
+            if has_type {
+                if ["reg", "wire", "logic"].contains(&tp) {
+                    l_new.push_str(&format!(" {:<width$}", tp, width = len_type));
+                } else if !tp.is_empty() {
+                    // User-defined type - put in same column
+                    l_new.push_str(&format!(" {:<width$}", tp, width = len_type));
+                } else {
+                    l_new.push_str(&format!(" {:width$}", "", width = len_type));
+                }
+            }
+
+            // Sign if present
+            if !sign.is_empty() {
+                l_new.push_str(&format!(" {}", sign));
+            }
+
+            // Bit-width: fixed width for aligned brackets
+            if !bw_raw.is_empty() {
+                let bw_clean = crate::source_scan::without_code_whitespace(bw_raw);
+                let mut bw_s = String::new();
+                for (bi, inner) in Regex::new(r"\[(.+?)\]")
+                    .unwrap()
+                    .find_iter(&bw_clean)
+                    .enumerate()
+                {
+                    let content = &inner.as_str()[1..inner.as_str().len() - 1];
+                    let w = len_bw_a.get(bi).unwrap_or(&0);
+                    bw_s.push_str(&format!("[{:>width$}]", content, width = w));
+                }
+                l_new.push_str(&format!(" {:<width$}", bw_s, width = len_bw));
+            } else if len_bw > 0 {
+                // Reserve space for bw column
+                l_new.push_str(&format!(" {:width$}", "", width = len_bw));
+            }
+
+            // Pad to max_prefix_len + 1 space before port name
+            let current_len = l_new.len() - port_indent.len();
+            if current_len < max_prefix_len {
+                l_new.push_str(&format!(
+                    "{:width$}",
+                    "",
+                    width = max_prefix_len - current_len
+                ));
+            }
+            l_new.push(' ');
+        } else {
+            // Interface port（如 `axi_if.master axi`）：类型与端口名之间
+            // 至少保留一个空格；同一列表中若有方向端口，则对齐到其前缀列。
+            let width = (max_prefix_len + 1).max(dir.len() + 1);
+            l_new.push_str(&format!("{:<width$}", dir, width = width));
+        }
+
+        let ports = m_port.name("ports").unwrap().as_str();
+        let mut names = ports.split(',').map(str::trim);
+        l_new.push_str(names.next().unwrap());
+        // 逗号列计入实际前缀和首个端口名，同行声明的其余端口可延伸到列外。
+        comma_column = comma_column.max(l_new.len());
+        for name in names {
+            l_new.push_str(", ");
+            l_new.push_str(name);
+        }
+
+        let tail = m_port.name("comment").unwrap().as_str();
+        let (has_comma, comment) = match tail.trim_start().strip_prefix(',') {
+            Some(comment) => (true, comment.trim_start()),
+            None => (false, tail),
+        };
+        port_lines.push((l_new, has_comma, comment));
+    }
+
+    let align_comma = options.align_comma();
+    for (line, has_comma, comment) in port_lines {
+        txt_new.push_str(line.trim_end());
+        if has_comma {
+            if align_comma {
+                txt_new.extend(std::iter::repeat_n(
+                    ' ',
+                    comma_column.saturating_sub(line.len()),
+                ));
+            }
+            txt_new.push(',');
+        }
+        if !comment.is_empty() {
+            txt_new.push(' ');
+            txt_new.push_str(comment);
+        }
+        txt_new.push('\n');
     }
 
     txt_new.push_str(&format!("{})", indent.repeat(ilvl)));

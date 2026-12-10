@@ -5,7 +5,7 @@ const fs = require('node:fs/promises');
 const path = require('node:path');
 const { buildRTLDesign } = require('../src/project/rtl-model');
 const { constantValue, connectionBits, lexical } = require('../src/project/rtl-expression');
-const { traceProjectSignal } = require('../src/project/signal-flow');
+const { traceProjectSignal } = require('../src/circuit/project-signal-flow');
 const { CircuitSession } = require('../src/circuit/session');
 const { sourceHash } = require('../src/circuit/source-snapshots');
 const build = (text, top = 'top') => buildRTLDesign([{ path: path.resolve('example.sv'), text }], { top });

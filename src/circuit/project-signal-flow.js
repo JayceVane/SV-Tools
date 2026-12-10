@@ -1,5 +1,5 @@
 'use strict';
-const { createTopologyIndex, declaredIndex } = require('../circuit/topology');
+const { createTopologyIndex, declaredIndex } = require('./topology');
 const MAX_CONTEXTS = 3000, MAX_DEPTH = 64, MAX_REFERENCES = 500000, MAX_VISITS = 100000, MAX_DETAILS = 256;
 const contextKey = instancePath => JSON.stringify(instancePath);
 /**

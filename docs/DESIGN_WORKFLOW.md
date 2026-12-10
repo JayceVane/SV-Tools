@@ -1,6 +1,6 @@
 # 架构交付与设计进展
 
-4.2 开发分支增加架构任务计划、CLI 交接和插件只读进展。完整规格、命令与证据格式见 [Agent 工作流](../skills/svtools-delivery/references/workflow.md)。
+4.3 提供架构任务计划、CLI 交接和插件只读进展。完整规格、命令与证据格式见 [Agent 工作流](../skills/svtools-delivery/references/workflow.md)，参数/种子矩阵、自动运行收据与分层验收见[验证契约](../skills/svtools-delivery/references/verification.md)。
 
 1. 在 RTL 工程建立规格，执行 `design plan --spec spec.json`，生成 `svtools.design.json` 和架构报告。
 2. Agent 通过 `design claim/submit/return/review` 推进模块；写入必须携带当前 revision 和领取令牌。
@@ -10,6 +10,8 @@
 
 “核验通过”仅统计当前候选且证据仍有效的模块。修改源码、接口、设计说明、TB 或产物后显示待复验；阶段历史不等于当前通过。视图只读，任务变更从 CLI 执行；文件变化自动刷新，也可手动刷新。模块展开位置在刷新后保留。
 
-本批完成协作基础，尚不包含跨工作树状态聚合、自动 Agent 调度和完整 M5 工程/客户端联合验收。文件身份检查不能替代功能验证。
+`verification-plan` 角色可在 RTL 提交前准备计划、TB 与参考模型，独立于设计领取。`verificationPlan` 固定必跑配置、种子、用例、比较次数及场景计数；绑定候选的 `simulate` 自动返回原始运行清单和收据。CDC profile 额外要求 CDC/RDC 专项报告。计划可声明模块、子系统或工程验收，进展页分别展示范围，集成任务依赖已核验模块。
+
+旧 schemaVersion=1 计划仍可读取；证据校验升级后，旧核验记录需预检、补齐所缺身份和配置，再重新提交与复核。当前仍不聚合跨工作树状态或自动启动 Agent；文件身份和声明检查不能替代功能验证。
 
 本批实际验证与剩余范围见 [验证记录](V4_2_M5_WORKFLOW_VALIDATION.md)。

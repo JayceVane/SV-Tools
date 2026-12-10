@@ -1,0 +1,1 @@
+{"cases": [{"id": "TC_transfer", "requirements": ["R1"], "status": "passed", "oracle": "独立队列逐笔比对数据、顺序及事务数量", "checks": 32, "coverage": {"acceptedTransfers": 32, "backpressureCycles": 4}}]}

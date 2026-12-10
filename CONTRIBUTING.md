@@ -60,6 +60,10 @@ part of `npm test`, including process timeout/termination and VCD parsing.
 
 ## Code Style
 
+Vivado 资产交互按职责分层：`asset-commands.js` 只组装控制器与注册命令；`ip-controller.js` 管理独立 IP，`block-design-controller.js` 管理 BD 动作，`ip-form-controller.js` 管理参数草稿和写回。BD 快照缓存和 XGUI 求值分别放在 `block-design-state.js`、`ip-gui-runtime.js`；共享的工程校验、任务队列、Tcl 执行与取消由 `asset-project-actions.js` 统一处理。控制器通过显式回调更新面板，不互相导入。
+
+修改这些边界时运行 `node --test test/vivado_asset_commands_test.js test/vivado_assets_test.js test/ip_form_test.js test/ip_gui_test.js`。真实工具与界面复验步骤见 [Vivado IP/BD 验证记录](docs/VIVADO_ASSETS_VALIDATION.md)。
+
 ### JavaScript
 - Use 4 spaces for indentation
 - Follow existing code style

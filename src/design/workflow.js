@@ -3,6 +3,8 @@ const path=require('node:path'),fs=require('node:fs/promises');
 const {result,fail}=require('../agent/protocol');
 const {readOptions}=require('../agent/context');
 const contract=require('./workflow-contract'),files=require('./workflow-files'),evidence=require('./workflow-evidence');
+const notes = require('./note-export');
+const preparation = require('./workflow-preparation');
 const DEFAULT_PLAN='svtools.design.json';
 function planName(input){const name=input.plan||DEFAULT_PLAN;contract.relative(name,'计划文件');if(!name.endsWith('.json'))fail('INVALID_ARGUMENT','计划文件必须使用.json后缀');return name;}
 async function load(input){const{options}=await readOptions(input),root=options.workspace,planFile=planName(input);let raw;
@@ -34,6 +36,10 @@ function candidateCurrent(ctx,module,item){
 }
 async function computeCandidateCurrent(ctx,module,item){
     if(!item.candidate||item.candidate.contractHash!==contract.contractHash(ctx.plan,module)||!await files.unchanged(ctx.root,item.candidate.inputs)||!await files.artifactCurrent(ctx.root,item.candidate.report))return false;
+    if (item.candidate.noteExport) {
+        try { await notes.inspectExport(ctx.root, await files.json(ctx.root, item.candidate.report.path, notes.MAX_MANIFEST)); }
+        catch { return false; }
+    }
     for(const dependency of module.dependencies){
         const target=ctx.plan.modules.find(other=>other.id===dependency.module),saved=record(ctx.state,dependency.module);
         if(item.candidate.dependencies?.[dependency.module]!==saved.candidate?.id||!await candidateCurrent(ctx,target,saved))return false;
@@ -41,16 +47,17 @@ async function computeCandidateCurrent(ctx,module,item){
     }
     return true;
 }
-async function evidenceCurrent(ctx,item){if(!item.verification)return false;if(!await files.unchanged(ctx.root,item.verification.inputs))return false;for(const artifact of item.verification.artifacts)if(!await files.artifactCurrent(ctx.root,artifact))return false;return true;}
+async function evidenceCurrent(ctx,item){if(!item.verification||item.verification.validationVersion!==evidence.VERSION)return false;if(!await files.unchanged(ctx.root,item.verification.inputs))return false;for(const artifact of item.verification.artifacts)if(!await files.artifactCurrent(ctx.root,artifact))return false;return true;}
 async function progressFrom(ctx){
     const modules=[];
-    for(const module of ctx.plan.modules){const item=record(ctx.state,module.id),current=await candidateCurrent(ctx,module,item),verified=current&&await evidenceCurrent(ctx,item);
+    for(const module of ctx.plan.modules){const item=record(ctx.state,module.id),current=await candidateCurrent(ctx,module,item),prepared=await preparation.current(ctx,module,item),verified=current&&await evidenceCurrent(ctx,item)&&(!module.verificationPlan?.preparationRequired||prepared);
         const stage=item.stage||'planned';
         const verification=!item.verification?'not_run':!verified?'stale':!item.verification.valid?'failed':stage==='accepted'?'accepted':'submitted';
         modules.push({...module,stage,designCurrent:current,verification,candidateId:item.candidate?.id||null,owner:item.claim?{actor:item.claim.actor,role:item.claim.role}:null,
             designActor:item.designActor||null,verificationActor:item.verificationActor||null,reviewActor:item.reviewActor||null,
             independentActors:Boolean(item.designActor&&item.verificationActor&&item.designActor!==item.verificationActor),reason:item.reason||item.verification?.issues?.map(issue=>issue.message).join('；')||'',
-            artifacts:[...(item.candidate?.report?[item.candidate.report]:[]),...(item.verification?.artifacts||[])].map(({path,sha256})=>({path,sha256})),
+            preparation:item.preparationClaim?'claimed':prepared?'submitted':item.preparation?'stale':'not_run',preparationOwner:item.preparationClaim?.actor||null,preparationActor:item.preparationActor||null,
+            artifacts:[...(item.candidate?.report?[item.candidate.report]:[]),...(item.preparation?.report?[item.preparation.report]:[]),...(item.verification?.artifacts||[])].map(({path,sha256})=>({path,sha256})),
             candidateInputs:item.candidate?.inputs?.map(({path,sha256})=>({path,sha256}))||[]});
     }
     const map=new Map(modules.map(module=>[module.id,module]));
@@ -58,6 +65,7 @@ async function progressFrom(ctx){
     return {planId:ctx.plan.id,title:ctx.plan.title,top:ctx.plan.top,planFile:ctx.planFile,revision:ctx.state.revision,root:ctx.root,modules,
         summary:{total:modules.length,designSubmitted:modules.filter(module=>module.designCurrent).length,accepted:modules.filter(module=>module.verification==='accepted').length,
             stale:modules.filter(module=>(module.candidateId&&!module.designCurrent)||module.verification==='stale').length,active:modules.filter(module=>module.owner).length,blocked:modules.filter(module=>module.blockedBy.length).length},
+        acceptance:{level:ctx.plan.acceptanceLevel||'module',ready:modules.every(module=>module.verification==='accepted'),levels:Object.fromEntries(['module','subsystem','system'].map(level=>[level,{total:modules.filter(module=>(module.level||'module')===level).length,accepted:modules.filter(module=>(module.level||'module')===level&&module.verification==='accepted').length}]))},
         scope:'current-workspace',evidenceTrust:'local-artifact-validation',history:(ctx.state.history||[]).slice(-100)};
 }
 async function planReport(input){
@@ -77,22 +85,35 @@ async function mutate(action,input){
     const actor=contract.text(input.actor,'--actor',128);
     const saved=await files.transaction(ctx.root,ctx.plan,ctx.planFile,input.revision,async state=>{
         const live={...ctx,state},item=structuredClone(record(state,module.id));
-        if(['claim','submit','review'].includes(action)){
+        const preparing=input.role==='verification-plan'||action==='submit'&&item.preparationClaim?.token===input.token;
+        if(!preparing&&['claim','submit','review'].includes(action)){
             const entry=(await progressFrom(live)).modules.find(entry=>entry.id===module.id);
             if(entry.blockedBy.length)fail('TASK_BLOCKED','先完成任务依赖',{blockedBy:entry.blockedBy});
         }
-        if(action==='claim'){
+        if(preparing){
+            await preparation.mutate(action,input,live,module,item,actor);
+        }else if(action==='claim'){
             if(!['design','verification'].includes(input.role))fail('INVALID_ARGUMENT','--role 必须为 design|verification');
             if(item.claim)fail('TASK_CLAIMED','任务已被领取',{owner:item.claim.actor});
                         const overlap=ctx.plan.modules.find(other=>other.id!==module.id&&record(state,other.id).claim&&(input.role==='design'||record(state,other.id).claim.role==='design')&&other.sources.some(source=>module.sources.some(file=>(process.platform==='win32'?file.toLowerCase():file)===(process.platform==='win32'?source.toLowerCase():source))));
             if(overlap)fail('TASK_BLOCKED','其他任务正在使用共享源码',{module:overlap.id});
             if(input.role==='verification'&&!await candidateCurrent(live,module,item))fail('EVIDENCE_STALE','先提交当前设计候选');
+            if(input.role==='verification'&&module.verificationPlan?.preparationRequired&&!await preparation.current(live,module,item))fail('TASK_BLOCKED','先提交当前验证准备');
             item.claim={actor,role:input.role,token:files.randomUUID()};item.stage=input.role==='design'?'designing':'verifying';item.reason='';
         }else if(action==='submit'){
             if(!item.claim||item.claim.token!==input.token||item.claim.actor!==actor)fail('CLAIM_INVALID','领取令牌或负责人不匹配');
             if(item.claim.role==='design'){
                 const inputs=await files.snapshot(ctx.root,module.sources),report=await files.fingerprint(ctx.root,contract.relative(input.evidence,'设计说明'));
+                const exported = /\.json$/i.test(report.path) && report.bytes <= notes.MAX_MANIFEST
+                    ? await files.json(ctx.root, report.path, notes.MAX_MANIFEST).catch(error => { if (!(error instanceof SyntaxError)) throw error; }) : undefined;
+                const noteExport = exported?.kind === notes.KIND;
+                if (noteExport) {
+                    if (exported.module !== undefined && exported.module !== module.id) fail('EVIDENCE_INVALID', '定版笔记属于其他模块');
+                    await notes.inspectExport(ctx.root, exported);
+                    if (!await files.artifactCurrent(ctx.root, report)) fail('EVIDENCE_STALE', '设计说明清单已变化');
+                }
                 item.candidate={id:'candidate:'+contract.hash({contract:contract.contractHash(ctx.plan,module),inputs:inputs.map(({path,sha256})=>({path,sha256})),report:report.sha256,dependencies:module.dependencies.map(dep=>[dep.module,record(state,dep.module).candidate?.id])}),contractHash:contract.contractHash(ctx.plan,module),inputs,report,dependencies:Object.fromEntries(module.dependencies.map(dep=>[dep.module,record(state,dep.module).candidate?.id]))};
+                if (noteExport) item.candidate.noteExport = true;
                 item.designActor=actor;item.stage='design-submitted';delete item.verification;delete item.reviewActor;
             }else{
                 if(!await candidateCurrent(live,module,item))fail('EVIDENCE_STALE','设计候选已变化');
@@ -105,16 +126,18 @@ async function mutate(action,input){
         }else if(action==='review'){
             if(item.stage!=='verification-submitted'||!item.verification)fail('INVALID_ARGUMENT','尚无待核验的验证提交');
             if(!await candidateCurrent(live,module,item)||!await evidenceCurrent(live,item))fail('EVIDENCE_STALE','候选或证据已过期');
+            if(module.verificationPlan?.preparationRequired&&!await preparation.current(live,module,item))fail('EVIDENCE_STALE','验证准备已过期');
             const checked=await evidence.inspect(ctx.root,ctx.plan,module,item.candidate,item.verification.evidenceRef.path);
             if(!checked.valid)fail('EVIDENCE_INVALID','核验未通过',{issues:checked.issues});
+            if(module.verificationPlan?.independentReview&&(actor===item.designActor||actor===item.verificationActor))fail('EVIDENCE_INVALID','计划要求由设计和验证提交者之外的 actor 复核；actor 标签不证明真实独立性');
             item.verification={...checked,candidateId:item.candidate.id};item.reviewActor=actor;item.reason=contract.text(input.reason,'核验结论 --reason');item.stage='accepted';
         }else fail('INVALID_ARGUMENT','未知交接动作');
         if((await files.fingerprint(ctx.root,ctx.planFile)).sha256!==ctx.planRef.sha256)fail('STATE_CONFLICT','交接期间架构计划已变化');
-        const previous=record(state,module.id),evidenceRef=item.verification?.evidenceRef||previous.verification?.evidenceRef||item.candidate?.report;
+        const previous=record(state,module.id),evidenceRef=preparing?item.preparation?.report:item.verification?.evidenceRef||previous.verification?.evidenceRef||item.candidate?.report;
         state.modules[module.id]=item;
         state.history.push({evidence:evidenceRef?{path:evidenceRef.path,sha256:evidenceRef.sha256}:null,revision:state.revision+1,module:module.id,action,actor,at:new Date().toISOString(),candidateId:item.candidate?.id||null,reason:input.reason||null});
         if(state.history.length>1000){state.history=state.history.slice(-1000);state.historyTruncated=true;}
-        return item.claim?{token:item.claim.token}:{};
+        return preparing?(item.preparationClaim?{token:item.preparationClaim.token}:{}):item.claim?{token:item.claim.token}:{};
     });
     const data=await progressFrom({...ctx,state:saved.state});return result('design.'+action,{...data,...saved.value});
 }

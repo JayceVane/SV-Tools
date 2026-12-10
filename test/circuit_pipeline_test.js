@@ -4,7 +4,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs/promises');
 const path = require('node:path');
 const os = require('node:os');
-const { buildYosysScript, buildSourceWrapper, runYosysCircuit } = require('../src/circuit/yosys-runner');
+const { buildYosysScript, buildSourceWrapper, leadingTimeDeclarations, runYosysCircuit } = require('../src/circuit/yosys-runner');
 const { prepareSourceRequest, topCandidates } = require('../src/circuit/source-request');
 const { insideRoots } = require('../src/circuit');
 
@@ -44,6 +44,28 @@ test('宏正文通过 HDL wrapper 精确保留，引号和空格不当成脚本�
     for (const define of ['X=1\n`include "other"', '1BAD=3', 'X=foo\\']) {
         assert.throws(() => buildSourceWrapper({ sources: ['x.sv'], defines: [define] }));
     }
+});
+
+test('第一个源文件没有时间标度时，把后面文件的时间标度提到 wrapper 顶部', async t => {
+    const { root } = await fixture(t);
+    await fs.writeFile(path.join(root, 'half.sv'), 'module half(input a, output y); assign y = a; endmodule\n');
+    await fs.writeFile(path.join(root, 'full.sv'), ' timeunit 1ns;\n timeprecision 1ps;\nmodule full(input a, output y); half u(.a(a), .y(y)); endmodule\n');
+    const timescale = await leadingTimeDeclarations(root, ['half.sv', 'full.sv']);
+    assert.deepEqual(timescale, { timeunit: '1ns', timeprecision: '1ps' });
+    const wrapper = buildSourceWrapper({ sources: ['half.sv', 'full.sv'], timescale });
+    assert.ok(wrapper.startsWith('timeunit 1ns;\ntimeprecision 1ps;\n'));
+    assert.ok(wrapper.includes('include "half.sv"') && wrapper.includes('include "full.sv"'));
+    assert.equal(await leadingTimeDeclarations(root, ['half.sv']), null);
+});
+
+test('注释中的时间声明不进入 Slang wrapper', async t => {
+    const { root } = await fixture(t);
+    await fs.writeFile(path.join(root, 'commented.sv'), '/*\ntimeunit 99ns;\ntimeprecision 1ps;\n*/\nmodule commented; endmodule\n');
+    await fs.writeFile(path.join(root, 'real.sv'), '// timeunit 10ns;\ntimeunit 1ns;\nmodule real; endmodule\n');
+    assert.deepEqual(await leadingTimeDeclarations(root, ['commented.sv', 'real.sv']), { timeunit: '1ns' });
+    assert.equal(await leadingTimeDeclarations(root, ['commented.sv']), null);
+    await fs.writeFile(path.join(root, 'inline.sv'), '/* leading example */ timeunit 2ns;\nmodule inline; endmodule\n');
+    assert.deepEqual(await leadingTimeDeclarations(root, ['inline.sv']), { timeunit: '2ns' });
 });
 
 test('Yosys 正常退出却缺少 JSON 时明确失败，不返回之前的网表', async t => {

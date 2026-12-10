@@ -61,7 +61,7 @@ jobs:
           TAG: ${{ github.ref_name }}
         run: |
           npm ci
-          npm run package -- --target win32-x64 --out "bin/svtools-$TAG-win32-x64.vsix"
+          node node_modules/@vscode/vsce/vsce package --target win32-x64 --out "bin/svtools-$TAG-win32-x64.vsix"
         shell: bash
 
       - name: 验证发行安装包与清单一致

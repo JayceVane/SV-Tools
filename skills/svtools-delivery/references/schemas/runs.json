@@ -1,0 +1,4 @@
+{"runs": [
+  {"report": {"path": ".svtools/agent/runs/<run-1>/simulation-receipt.json", "sha256": "<actual>"}},
+  {"report": {"path": ".svtools/agent/runs/<run-2>/simulation-receipt.json", "sha256": "<actual>"}}
+]}

@@ -2,6 +2,8 @@
 
 在命令面板搜索下表中文名称。英文界面显示相应英文名称；命令ID用于快捷键配置和定位入口。
 
+设计笔记与架构查看器入口属于 4.3 候选版，需匹配构建；当前正式安装基线为 4.2.1。
+
 `Shift+Alt+F`是VS Code的格式化文档快捷键。下列代码生成快捷键在Verilog/SystemVerilog编辑器内生效；macOS用Cmd替代Ctrl。
 
 | 命令 | 快捷键 | 命令ID |
@@ -29,6 +31,7 @@
 | Vivado: 仿真当前文件 (xsim) | — | `svtools.vivado.simulate` |
 | 仿真… | — | `svtools.simulate.pick` |
 | Vivado：OOC 报告（资源占用 + 逻辑级数） | — | `svtools.vivado.reports` |
+| Vivado：工程概览（运行状态） | — | `svtools.vivado.summary` |
 | 刷新工程树 | — | `svtools.vivado.tree.refresh` |
 | 添加文件到工程 | — | `svtools.vivado.tree.addFile` |
 | 从工程移除文件 | — | `svtools.vivado.tree.removeFile` |
@@ -61,5 +64,15 @@
 | 添加到SV Tools工程 | — | `svtools.project.addToProject` |
 | 在工程中追踪信号 | — | `svtools.project.trace` |
 | 刷新SV Tools工程 | — | `svtools.project.refresh` |
+| 打开架构查看器（4.3 候选版） | — | `svtools.design.architecture` |
+| 打开设计讲解（4.3 候选版） | — | `svtools.design.review` |
+| 打开或创建设计笔记（4.3 候选版） | — | `svtools.note.open` |
+| 将设计笔记绑定到选区 | — | `svtools.note.linkSelection` |
+| 将设计笔记绑定到具名块 | — | `svtools.note.linkBlock` |
+| 用富文本编辑设计笔记 | — | `svtools.note.editRich` |
+| 文档历史 | — | `svtools.note.history` |
+| 导出设计笔记 | — | `svtools.note.export` |
+| 创建笔记评审定版 | — | `svtools.note.pinReview` |
+| 核对笔记定版 | — | `svtools.note.review` |
 
-波形和电路视图内部的手势与按键见[波形](https://github.com/JayceVane/SV-Tools/wiki/Waveforms)和[电路](https://github.com/JayceVane/SV-Tools/wiki/Circuits)页面。
+波形和电路视图内部的手势与按键见[波形](https://github.com/JayceVane/SV-Tools/wiki/Waveforms)和[电路](https://github.com/JayceVane/SV-Tools/wiki/Circuits)页面；新设计入口见[架构设计](https://github.com/JayceVane/SV-Tools/wiki/Architecture-Design)与[设计笔记](https://github.com/JayceVane/SV-Tools/wiki/Design-Notes)。

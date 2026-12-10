@@ -59,3 +59,18 @@ test('共享实例生成器用于Testbench时，额外时钟域保持独立且�
         assert.equal([...result.result.matchAll(new RegExp('^\\s*logic\\s+' + name + '\\s*;', 'gm'))].length, 1, result.result);
     }
 });
+
+test('接口端口列表保留同类端口，未知modport不伪造信号方向', () => {
+    const text = 'module demo(axis_if.master m, n, input logic clk, my_if.sink bus, output logic ready); endmodule';
+    const inst = native.generateModuleInst(text, { includeDeclarations: true });
+    assert.equal(inst.success, true, inst.error);
+    for (const name of ['m', 'n', 'clk', 'bus', 'ready']) {
+        assert.match(inst.result, new RegExp('\\.' + name + '\\s+\\(' + name + '\\s*\\)'));
+    }
+    assert.doesNotMatch(inst.result, /(?:reg|wire|logic)\s+(?:axis_if|my_if)\./);
+    const tb = native.generateTestbench(text, { clock: [], reset: [], sreset: [], taskDrive: false, taskInit: false, waveType: 'vcd' });
+    assert.equal(tb.success, true, tb.error);
+    assert.match(tb.result, /接口端口 bus \(my_if\.sink\)/);
+    assert.match(tb.result, /接口端口 n \(axis_if\.master\)/);
+    assert.doesNotMatch(tb.result, /logic (?:axis_if|my_if)\./);
+});

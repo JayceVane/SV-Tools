@@ -27,18 +27,10 @@ pub fn generate_module_inst(
         // Generate signal declarations for ports
         for p in &info.ports {
             match p.direction.as_str() {
-                "input" => {
-                    if !p.size.is_empty() {
-                        result.push_str(&format!("reg {} {};\n", p.size, p.name));
-                    } else {
-                        result.push_str(&format!("reg  {};\n", p.name));
-                    }
-                }
-                "output" | "inout" => {
-                    if !p.size.is_empty() {
-                        result.push_str(&format!("wire {} {};\n", p.size, p.name));
-                    } else {
-                        result.push_str(&format!("wire {};\n", p.name));
+                kind @ ("input" | "output" | "inout") => {
+                    for line in port_declarations(p, kind) {
+                        result.push_str(&line);
+                        result.push('\n');
                     }
                 }
                 _ => {}
@@ -78,11 +70,8 @@ fn build_instance(info: &ModuleInfo, iprefix: &str) -> String {
         for (i, p) in prmonly.iter().enumerate() {
             let pad = param_max_len - p.name.len();
             s.push_str(&format!("    .{}{} ({})", p.name, " ".repeat(pad), p.name));
-            if i != plen - 1 {
-                s.push_str(",\n");
-            } else {
-                s.push('\n');
-            }
+            // 参数列表是逗号分隔的：除最后一项外都要补逗号，覆盖声明块后直接接实例的场景。
+            s.push_str(if i != plen - 1 { ",\n" } else { "\n" });
         }
         s.push_str(&format!(") {}{} (\n", iprefix, info.name));
         s
@@ -94,7 +83,13 @@ fn build_instance(info: &ModuleInfo, iprefix: &str) -> String {
     let dir_max_len = info
         .ports
         .iter()
-        .map(|p| p.direction.len())
+        .map(|p| {
+            if p.direction.is_empty() {
+                "interface".len()
+            } else {
+                p.direction.len()
+            }
+        })
         .max()
         .unwrap_or(0);
     let size_max_len = info
@@ -111,11 +106,16 @@ fn build_instance(info: &ModuleInfo, iprefix: &str) -> String {
         // Build comment with aligned columns: // direction  [width]  port_name
         let dir_pad = dir_max_len - p.direction.len();
         let sz = p.size.trim();
+        let direction = if p.direction.is_empty() {
+            "interface"
+        } else {
+            p.direction.as_str()
+        };
         let comment = if sz.is_empty() {
             // No size: direction + padding + spaces for size column + port name
             format!(
                 "// {}{}  {}{}",
-                p.direction,
+                direction,
                 " ".repeat(dir_pad),
                 " ".repeat(size_max_len),
                 p.name
@@ -124,7 +124,7 @@ fn build_instance(info: &ModuleInfo, iprefix: &str) -> String {
             let size_pad = size_max_len - sz.len();
             format!(
                 "// {}{} {}{} {}",
-                p.direction,
+                direction,
                 " ".repeat(dir_pad),
                 sz,
                 " ".repeat(size_pad),
@@ -158,6 +158,37 @@ fn build_instance(info: &ModuleInfo, iprefix: &str) -> String {
     s
 }
 
+/// 端口信号声明；接口端口不声明接口实例，而是按接口成员展开位向量。
+/// 成员连接取模块体内接口实例的实际绑定，成员宽度未知时只声明连接的信号位向量。
+fn port_declarations(port: &crate::parser::module::Port, direction: &str) -> Vec<String> {
+    let kind = match direction {
+        "input" => "reg",
+        _ => "wire",
+    };
+    if port.declared_size.is_none() && port.interface.is_none() {
+        return vec![if port.size.is_empty() {
+            if kind == "reg" {
+                format!("reg  {};", port.name)
+            } else {
+                format!("wire {};", port.name)
+            }
+        } else {
+            format!("{} {} {};", kind, port.size, port.name)
+        }];
+    }
+    // 成员列表由解析阶段给出："signal [n:0]; signal2 [m:0]"。
+    let members = port.declared_size.as_deref().unwrap_or_default();
+    members
+        .split(';')
+        .map(|member| member.trim())
+        .filter(|member| !member.is_empty())
+        .map(|member| match member.split_once(' ') {
+            Some((signal, size)) => format!("{} {} {};", kind, size, signal),
+            None => format!("{} {};", kind, member),
+        })
+        .collect()
+}
+
 /// Generate only the port declarations (input→reg, output→wire) without instantiation.
 /// Used by the napi `generate_module_inst` function.
 pub fn generate_port_declarations_only(info: &ModuleInfo) -> String {
@@ -180,18 +211,10 @@ pub fn generate_port_declarations_only(info: &ModuleInfo) -> String {
     // Generate signal declarations for ports
     for p in &info.ports {
         match p.direction.as_str() {
-            "input" => {
-                if !p.size.is_empty() {
-                    result.push_str(&format!("reg {} {};\n", p.size, p.name));
-                } else {
-                    result.push_str(&format!("reg  {};\n", p.name));
-                }
-            }
-            "output" | "inout" => {
-                if !p.size.is_empty() {
-                    result.push_str(&format!("wire {} {};\n", p.size, p.name));
-                } else {
-                    result.push_str(&format!("wire {};\n", p.name));
+            kind @ ("input" | "output" | "inout") => {
+                for line in port_declarations(p, kind) {
+                    result.push_str(&line);
+                    result.push('\n');
                 }
             }
             _ => {}
@@ -228,5 +251,25 @@ mod tests {
             assert_eq!(&binding[1], port.name);
             assert_eq!(&binding[2], port.name, "{output}");
         }
+    }
+
+    #[test]
+    fn interface_ports_expand_members_instead_of_declaring_the_interface() {
+        let source = "module axis_afifo #(parameter DATA_WIDTH = 8, parameter DEPTH = 128) (
+            input i_clk_m, input i_rst_n_m, input i_clk_s, input i_rst_n_s,
+            axis_if.master m, axis_if.slave s);
+            axis_if #(.TDATA_W(DATA_WIDTH)) m(.aclk(i_clk_m), .tdata(m_tdata), .tlast(m_tlast));
+            axis_if #(.TDATA_W(DATA_WIDTH)) s(.aclk(i_clk_s), .tdata(s_tdata));
+        endmodule";
+        let info = parse_module(source, &GadgetOptions::default()).unwrap();
+        let code = generate_module_inst(&info, true, "");
+        // 不生成接口实例；显式连接的成员按接口形参展开宽度，宽度未知时只声明连接本身。
+        assert!(!code.contains("axis_if #"), "{code}");
+        assert!(code.contains("reg [0:0] m_tlast;"), "{code}");
+        // 未连接的成员不猜名字（tdata 由 DATA_WIDTH 决定，且未连接）。
+        assert!(!code.contains("m_tdata"), "{code}");
+        assert!(!code.contains("m_tkeep"), "{code}");
+        // 实例注释保留接口与 modport。
+        assert!(code.contains("axis_if.master"), "{code}");
     }
 }

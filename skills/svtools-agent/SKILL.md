@@ -1,37 +1,36 @@
 ---
 name: svtools-agent
-description: SV Tools CLI 的通用入口：doctor 能力发现、RTL 工程与文件集管理、Verilog/SystemVerilog 格式化、Icarus 语法检查与后台任务，并按任务类型路由到 Vivado/架构建模/波形调试/交付规范四个子技能。
+description: SV Tools CLI 入口与任务路由：工程、格式化、编译仿真、模块例化与测试台、电路追踪；按任务进入架构、Vivado、波形调试或 RTL 验证交付。
 ---
 
-# SV Tools Agent（入口与路由）
+# SV Tools：入口与路由
 
-将 `<svtools-root>` 替换为已构建的 SV Tools 目录，以 `node <svtools-root>/src/cli/main.js` 调用；已链接的 Node 包也提供 `svtools-agent`。CLI 的 `--workspace` 明确指向用户的 RTL 工作区，不能把工具安装目录当作被检查工程。
+## 调用
 
-先运行 `doctor --workspace <rtl-workspace>` 查看 `data.capabilities` 和实际工具可用性。缺依赖是未执行，不是零错误通过。MCP 尚未实现，不要编造；IP/BD、外部 Tcl 钩子与动态 XDC 读取暂不支持，遇到 `SNAPSHOT_UNSUPPORTED` 按未支持处理并停止。
+先按[调用与工具](references/core-cli.md#调用与工具)确定本次会话的 `svtools-agent` 调用前缀；下文统一使用该形式。`--workspace` 指目标 RTL／架构工作区，须与工具安装目录区分。先运行 `doctor --workspace <目标目录>`，用 `--help` 核对命令、用返回的能力与工具状态确认可执行性。缺依赖表示未执行。
 
-## 任务路由（按域读取对应技能）
+## 先确定任务范围
 
-| 任务类型 | 使用技能 |
+先读取用户提供的需求和目标工程已确认的规范、目录与工具配置。项目规格及编码约定由用户／目标工程确定；工具不替用户选定接口行为、复位策略或内部编码风格。缺少功能约束时明确假设或确认，风格沿用现有工程。
+
+- **轻量操作**：查询、格式化、单次检查、Note、生成骨架；直接进入对应命令。
+- **局部修改**：已有 RTL 的小范围修复；记录行为预期，完成复现、修改与相关回归，说明未验证范围；不强制新建架构计划。
+- **正式交付**：新模块完整交付、模块验证报告或已采用任务化管理的工程；按 `svtools-delivery` 执行，采用架构交接时保留候选绑定与复验闭环。
+
+## 任务路由
+
+| 当前任务 | 读取入口 |
 | --- | --- |
-| Vivado 工程/运行/时序资源 DRC 报告 | `svtools-vivado` |
-| RTL 架构建模、结构检查、架构图/报告 | `svtools-design` |
-| 波形查询、仿真失败定位、ΔCycle 排查 | `svtools-waveform` |
-| RTL 模块开发、架构任务交接、功能修改、验证交付、模块验证报告 | `svtools-delivery` |
+| 工程／文件集、格式化、检查、`simulate`／`elaborate`、模块例化／测试台 `rtl`、电路 `circuit trace`、后台任务 | [通用 CLI](references/core-cli.md) |
+| 架构建模、架构图与报告；Note／源码锚点 | [svtools-design](../svtools-design/SKILL.md)，先选模式 |
+| Vivado 工程、运行与报告、IP、Block Design | [svtools-vivado](../svtools-vivado/SKILL.md) |
+| 有波形的仿真失败定位、查询、ΔCycle 取证 | [svtools-waveform](../svtools-waveform/SKILL.md) |
+| RTL 修改、正式设计验证交付、交接与验收 | [svtools-delivery](../svtools-delivery/SKILL.md)，按范围读取 |
 
-跨域任务（如"实现并验证一个模块"）同时读取涉及的技能；交付物口径以 `svtools-delivery` 为准。
+跨域任务只在进入对应阶段时读取相关参考。编辑器专属操作与完整命令索引见[命令索引](references/cli.md)。
 
-这类任务按 `svtools-delivery/references/workflow.md` 第 0 节的链路顺序读取技能：`svtools-design` 定契约与报告包 → `svtools-delivery` 领取 / 提交 / 证据口径 → `svtools-waveform` 与 `svtools-vivado` 提供取证 → 回到 `svtools-delivery` 复核；输入变化后从链路的「按模块分发」重新领取复验。该链路是显式编排，工具不自动重跑。
+## 仿真失败后
 
-## 本技能覆盖：工程、格式化、检查与任务
+先看返回的诊断码和阶段日志：编译／详细化失败先修输入或源码；运行失败且有波形，再由断言／用例日志取时刻，进入 waveform 取窗。没有波形先核对运行及 dump 配置，不猜时间。修复后重跑原用例和相关回归，必要时用 `wave diff` 辅助解释差异。
 
-用 `project list`、`project inspect` 确认工程、文件集、top 与文件摘要。歧义时使用返回候选补充 `--project`、`--fileset`、`--file`、`--top`；不要借用另一个工程或编辑器的活动 top。根据任务读取必要的分页，不必一次枚举全部源码。
-
-格式化默认预览；检查格式用 `format --file <path> --check`。需要实际修改时使用 `--write`，然后复验。CLI 强制非空白字符保全，不绕过它提交不安全的输出。
-
-RTL 修改后运行 `lint --file <path> --top <module>`。这属于编译/详细化检查，不能代替功能仿真、时序或 CDC 验证。使用结果中的源码位置定位问题，并保留原始日志和 manifest 引用，不因没有解析到诊断就声称检查通过。
-
-耗时操作可用 `task start lint`，保存返回的 UUID，再通过 `task status`、`task logs`、`task cancel` 管理。查询命令退出 0 只表示查询成功；检查 `data.result.status` 与 `data.sourceCurrent`。源码变化后重新验证，`CONTEXT_CHANGED`、`lost`、缺失结果或未知当前性都不能作为当前交付的通过证据。
-
-报告实际运行的命令、工程/源码版本、工具版本、结论和仍未验证的部分。原始日志按需分页读取，避免将整份日志交给模型。
-
-需要配置字段、退出码、分页、include 边界或安装说明时，读取 `references/cli.md`；用 `--help` 核对当前版本命令。
+状态判读统一见[结果判读](references/core-cli.md#结果判读)：查询成功不等于验证通过，绑定运行另查用例与矩阵门槛；输入变化后复验。

@@ -12,6 +12,7 @@ const { GENERATED_SOURCE_EXCLUDE_GLOB, isGeneratedSourcePath } = require('../wor
 const { createLintScheduler } = require('./lint-scheduler');
 const { createLintDiagnostics, fileKey } = require('./lint-diagnostics');
 const LANGUAGE_IDS = ['verilog', 'systemverilog', 'system-verilog'];
+const ARCHITECTURE_SKETCH = /^\s*\/\/\s*svtools:\s*architecture-sketch\s*$/iu;
 const COMPILE_SETTINGS = ['path', 'cygwinPath', 'standard', 'includePaths', 'libraryPaths', 'scanWorkspace', 'lintArgs'];
 const AUTO_SETTINGS = ['lintOnOpen', 'lintOnSave', 'lintOnChange', 'lintDebounceMs'];
 
@@ -33,6 +34,8 @@ function activateIverilog(context, deps) {
     const getConfig = document => vscode.workspace.getConfiguration('svtools.iverilog', document?.uri);
     const currentEngine = document => vscode.workspace.getConfiguration('svtools.lint', document?.uri).get('engine', 'iverilog');
     const isVerilogDocument = document => !!document && LANGUAGE_IDS.includes(document.languageId) && !isGeneratedSourcePath(document.uri?.fsPath);
+    const isArchitectureSketch = document => isVerilogDocument(document) && document.lineCount > 0 &&
+        ARCHITECTURE_SKETCH.test(document.lineAt(0).text || '');
     const lintKey = document => 'lint:' + document.uri.toString();
     const currentFileOnly = document => vscode.workspace.getConfiguration('svtools.lint', document.uri).get('currentFileOnly', true);
     const problems = createLintDiagnostics({ vscode, collection: diagnostics, currentFileOnly });
@@ -53,7 +56,7 @@ function activateIverilog(context, deps) {
             onProgress: text => channel.appendLine(text),
             onWarning: text => { channel.appendLine(text); vscode.window.showWarningMessage?.(text); }
         }),
-        fileOnly: currentFileOnly, showWaveforms });
+        fileOnly: currentFileOnly, showWaveforms, recordReviewRuns: true });
 
     function resolvePaths(paths, fallback, uri) {
         const base = vscode.workspace.getWorkspaceFolder(uri)?.uri.fsPath || fallback;
@@ -158,8 +161,14 @@ function activateIverilog(context, deps) {
         vscode.window.setStatusBarMessage(message, 5000); return summary;
     }
     const clearDebounce = document => scheduler.clear(document);
-    const automaticEnabled = document => AUTO_SETTINGS.slice(0, 3).some(name => getConfig(document).get(name));
-    function fireLint(document) { scheduler.request(document, 'lint', { automatic: true }).catch(error => channel.appendLine('检查任务失败：' + error.message)); }
+    const automaticEnabled = document => !isArchitectureSketch(document) && AUTO_SETTINGS.slice(0, 3).some(name => getConfig(document).get(name));
+    function fireLint(document) {
+        if (isArchitectureSketch(document)) {
+            scheduler.invalidate(document); tasks.cancel(lintKey(document), '架构草图跳过自动检查'); removeDiagnostics(document);
+            return;
+        }
+        scheduler.request(document, 'lint', { automatic: true }).catch(error => channel.appendLine('检查任务失败：' + error.message));
+    }
     function invalidateFile(file, preserve) {
         const affected = problems.invalidate(file);
         for (const document of affected) {

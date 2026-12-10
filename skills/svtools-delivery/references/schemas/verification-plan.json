@@ -1,0 +1,14 @@
+{"verificationPlan": {
+  "profile": "rtl",
+  "top": "tb",
+  "engine": "iverilog",
+  "defines": [],
+  "sources": ["sim/tb.sv", "reports/verification_plan.md"],
+  "preparationRequired": true,
+  "independentReview": false,
+  "cases": [{"id": "TC_transfer", "requirements": ["R1"], "minChecks": 32, "coverage": {"acceptedTransfers": 32, "backpressureCycles": 1}}],
+  "configurations": [
+    {"id": "w8", "parameters": {"WIDTH": 8}, "seeds": ["1", "2"]},
+    {"id": "w16", "parameters": {"WIDTH": 16}, "seeds": ["1", "2"]}
+  ]
+}}

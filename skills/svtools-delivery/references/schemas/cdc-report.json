@@ -1,0 +1,4 @@
+{"schemaVersion": 1, "kind": "cdc", "candidateId": "<current>",
+ "inputs": [{"path": "rtl/fifo.sv", "sha256": "<actual>"}],
+ "status": "passed", "completed": true, "complete": true, "exitCode": 0,
+ "scope": {"targets": ["fifo"], "domains": ["wclk", "rclk"]}, "findings": []}
