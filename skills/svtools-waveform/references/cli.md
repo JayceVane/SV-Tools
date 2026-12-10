@@ -14,7 +14,7 @@ svtools-agent wave diff --workspace D:/project --file broken.vcd --against fixed
 svtools-agent wave export --workspace D:/project --file sim/wave.vcd --signals clk,q --out report --at 1250ns --format png
 ```
 
-查询不使用落盘索引缓存。解析期间文件变化返回 `SOURCE_CHANGED`；超过 2048 MiB 返回 `SOURCE_LIMIT`；格式不受支持或语法损坏返回 `WAVE_FORMAT_UNSUPPORTED`／`VCD_PARSE`。
+解析期间文件变化返回 `SOURCE_CHANGED`；文件超出上限返回 `SOURCE_LIMIT`；格式不受支持或语法损坏返回 `WAVE_FORMAT_UNSUPPORTED`／`VCD_PARSE`。
 
 时间输入接受裸整数 ticks 或带 `s/ms/us/ns/ps/fs` 单位的物理时间（物理单位要求 VCD 声明 timescale）；输出时刻一律为整数 tick 字符串（`t`、`from`、`to`、`next`），并列 `timescale` 与人类可读换算。信号名解析优先完整层级路径，其次唯一短名/后缀（同一 net 的 alias 共享 id，不算歧义），未命中或歧义返回 `SIGNAL_NOT_FOUND` 并附 `candidates`。
 
@@ -29,7 +29,7 @@ svtools-agent wave export --workspace D:/project --file sim/wave.vcd --signals c
 
 ## 导出命令
 
-- `wave export`（图像）：时间窗波形图（document 黑白风格，与插件导出共用渲染器）；`--at` 为 A 游标（缺省为窗口起点），`--at-b` 需显式给出，两者都给才画 A/B 两条；`--format svg|png`（PNG 为 2x 内置 resvg 栅格化）；`--out` 与 design render 同一目录安全模型；产物为 `artifacts[]`（SVG 必产，PNG 可选）。
+- `wave export`（图像）：时间窗波形图（document 黑白风格）；`--at` 为 A 游标（缺省为窗口起点），`--at-b` 需显式给出，两者都给才画 A/B 两条；`--format svg|png`（PNG 为 2x 栅格化）；`--out` 与 design render 同一目录安全模型；产物为 `artifacts[]`（SVG 必产，PNG 可选）。
 - `wave stats`：多信号窗口统计——每信号 `events`（折叠后事件数，与 changes 同口径）、`transitions`（终值实际跳变数，同值冗余不计）、`firstChange/lastChange`、`hasX/hasZ`、`windowRecords`；`from=0` 时窗口首组初值不算跳变。用于分诊「谁最活跃、谁进入未知态」。
 - `wave timeline`：多信号合并时间线，只含终值跳变，按时间戳归组（组内按路径排序），每条带 `before`（`from=0` 无前值为 null）；`--limit` 为组数上限（1..2000，默认 1000），`next` 作下一页闭区间 `--from`，预算统一截断保证不重不漏。
 - `wave export --format csv`：数据矩阵导出——行=窗口内任一信号终值跳变时刻，列=各信号该时刻终值位串（含 X/Z，证据口径；`from=0` 时首行前基线为空单元格）；行预算 10 万，超出 `truncated=true`；忽略游标参数，`--out` 与图像导出同一安全模型，产物 kind `data`（含 sha256 与行数）。
@@ -47,7 +47,7 @@ svtools-agent wave glitches --workspace D:/project --file sim/wave.vcd --signals
 
 返回 `series[]`（path/width/windowRecords/scannedRecords/complete/next/stopReason/findings），每组 finding 含 `t`、`before`、`settled`、`recordedChanges`、`effectiveTransitions`、`classification`（initialization/returning/settling）、`hasUnknown` 与 `sequence[{recordIndex,bits}]`。序号只代表该信号该时刻的记录顺序，不是调度区或真实 delta 编号，不能跨信号对齐，也不推导物理脉宽。
 
-`--limit` 为每信号命中组上限 1..1000（默认 100）；`--max-values` 为每组条数 1..256（默认 32），超出时保留尾条并标 `sequenceTruncated`。整查询最多 200 万条记录、译码预算 16 MiB，按完整同刻组消费。未完成时 `complete=false`、`truncated=true`、`matchedIsExact=false`；每信号 `next` 是可直接使用的闭区间 `--from`，`stopReason` 为 result-limit/query-record-budget/query-decode-budget。整组超出译码预算时须调整对象或记录未覆盖，重复相同请求不会推进。
+`--limit` 为每信号命中组上限 1..1000（默认 100）；`--max-values` 为每组条数 1..256（默认 32），超出时保留尾条并标 `sequenceTruncated`。整查询有记录与译码预算，按完整同刻组消费。未完成时 `complete=false`、`truncated=true`、`matchedIsExact=false`；每信号 `next` 是可直接使用的闭区间 `--from`，`stopReason` 为 result-limit/query-record-budget/query-decode-budget。整组超出译码预算时须调整对象或记录未覆盖，重复相同请求不会推进。
 
 结果包含 `evidence.waveformSha256` 和文件字节数；查询和哈希期间变化返回 `SOURCE_CHANGED`。SHA-256 仅标识文件，`sourceBinding=unverified` 不证明当前 RTL 产生该波形，需由报告的实际仿真输入/命令/运行记录建立关联。
 

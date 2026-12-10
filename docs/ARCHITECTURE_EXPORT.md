@@ -172,6 +172,8 @@ Yosys 路径保留空模块和未连接实例；图按顶层实例和边界端�
 
 `bundles[]` 的分桶启发式：仅当前缀比桶键更长，或前缀与桶键等长且桶键长度 ≥2 时折叠；单字母桶（如 `s_awaddr`）不折叠。折叠只影响渲染，不改变 `ports[]`。
 
+SVG 内 `svtools-evidence` 与 `data.evidence` 保存 `designId`、`archSha256`、`modelSha256`、`contextRevision`、`top`、源文件指纹和导出参数；相同输入、detail 与风格可确定性重渲染。
+
 ### 8.5 骨架规格与路径安全
 
 `design scaffold` 生成 `typedef struct packed {...} <type>_t;` 虚拟接口、只含 struct 端口的空模块、顶层 struct 总线 wire 与实例化连线。`--spec` 可为规格 JSON 文件路径（相对工作区解析）或内联 JSON（以 `{` 开头）；文件不存在返回 `INVALID_ARGUMENT` 并提示解析后的绝对路径。

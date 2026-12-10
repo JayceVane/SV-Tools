@@ -43,7 +43,7 @@ $run.data.waveforms
 
 配置放工作区 `.svtools/cli.json`，或用 `--config` 指向严格 JSON。可写 `schemaVersion`、`project`、`fileset`、`top`、`includeDirs`、`defines`、`standard`、`iverilog`、`format` 与 `budget`；命令行覆盖同名字段，数组整体替换。未知字段、无效类型和超预算明确失败，CLI 不读取编辑器设置或未保存缓冲区。
 
-输入预算按类别独立（文本、初始化数据、二进制、缓存），用 `budget` 覆盖，单位 MiB。超限时用 `--project`／`--fileset` 收敛范围；默认值与分页、扫描上限见仓库 `docs/CLI_RUNTIME.md`（Agent 包不含 docs/，按超限错误码处置即可）。
+输入超限时用 `--project`／`--fileset` 收敛范围，或用 `budget` 调整预算；默认值与分页上限见仓库 `docs/CLI_RUNTIME.md`（Agent 包不含 docs/，按超限错误码处置即可）。
 
 ## 格式化与检查
 
@@ -51,7 +51,7 @@ $run.data.waveforms
 
 `lint` 用 Icarus 空目标编译/详细化，不运行仿真。依赖补入限于当前工程唯一可确定的模块文件，package 先于引用方编译。宏、条件分支和语法以实际编译器为准；Icarus 通过不等于功能验证完成。`--engine xvlog` 改用 Vivado：返回带 file/line/column 的 `diagnostics[]`，编译错误时 `failed`，仍不运行仿真。
 
-每轮从快照运行并在结束时复核哈希，变化返回 `CONTEXT_CHANGED`。日志与 manifest 在 `.svtools/agent/runs/`。宏 include 明确拒绝；头文件须在工作区 HDL/工程成员/显式 include 目录中，不读取快照外源码。
+每轮从快照运行并在结束时复核哈希，变化返回 `CONTEXT_CHANGED`。运行日志与 manifest 由 `artifacts[]` 给出。宏 include 明确拒绝；头文件须在工作区 HDL/工程成员/显式 include 目录中，不读取快照外源码。
 
 ## 仿真、详细化与生成
 
@@ -82,7 +82,7 @@ svtools-agent task cancel <task-id> --workspace D:/project
 
 `task start` 返回 UUID，调用进程退出后仍可运行；`task start lint` 和 `vivado run` 可后台执行。取消按任务归属传递，不按历史 PID 杀进程。无可信结果且进程异常退出时标记 `lost`，不推测为通过。状态依次为 `queued`、`starting`、`running`、终态 `succeeded`/`failed`/`cancelled`/`lost`。
 
-任务记录在 `.svtools/agent/tasks/`，日志受保留策略清理，交付前归档；已清理返回 `ARTIFACT_EXPIRED`。结果当前性按[结果判读](#结果判读)核对；任务上限与保留轮次见仓库 `docs/CLI_RUNTIME.md`。
+日志受保留策略清理，交付前归档；已清理返回 `ARTIFACT_EXPIRED`。结果当前性按[结果判读](#结果判读)核对；任务上限与保留轮次见仓库 `docs/CLI_RUNTIME.md`。
 
 ## 结果判读
 

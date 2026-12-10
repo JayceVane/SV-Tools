@@ -58,7 +58,7 @@ svtools-agent design render --workspace D:/project --top top --fold-ports --bund
 
 默认 `--style document` 为黑白报告风格，`--style presentation` 为深色演示风格，风格不改变连接事实。`--boundary-layout auto|ends` 控制边界端口排布，`--detail signals` 显示逐信号端点。只有显式 `--fold-ports` 才折叠端口，折叠只改展示，不改 RTL、`ports[]` 或连接。
 
-省略 `--out` 时输出到 `.svtools/agent/design/render/`；输出目录必须在工作区内，越界或非目录返回 `INVALID_ARGUMENT`。`data`／`artifacts[]` 给出路径、格式、SHA-256、字节数和尺寸；SVG 内 `svtools-evidence` 保存 `designId`、`archSha256`、`contextRevision` 与源文件指纹。相同输入可确定性重渲染；超规模返回 `DESIGN_LIMIT` 且不落盘。
+省略 `--out` 时输出到 `.svtools/agent/design/render/`；输出目录必须在工作区内，越界或非目录返回 `INVALID_ARGUMENT`。`data`／`artifacts[]` 给出路径、格式、SHA-256、字节数和尺寸。超规模返回 `DESIGN_LIMIT` 且不落盘。
 
 ### design check
 
