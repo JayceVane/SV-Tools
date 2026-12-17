@@ -295,7 +295,7 @@ test('Questa逐位dump与重复声明还原为总线，保留真正的bit mem和
     assert.deepEqual(await session.edge({id:parent.id,time:0,direction:'next',bitOffset:2,bitWidth:2}),{time:3,value:'11'});
     const roles=await session.roles({roots:[root],files:[file]}); assert.equal(roles.roles.find(v=>v.path===parent.path).role,'internal');
     const initiallyUnknown=new VcdSession(); t.after(()=>initiallyUnknown.dispose());
-    const raw=await initiallyUnknown.open(trace); assert.equal(raw.vars.length,14);
+    const raw=await initiallyUnknown.open(trace); assert.equal(raw.vars.length,10);
     const retried=await initiallyUnknown.roles({roots:[root],files:[file]}); assert.equal(retried.vars.length,4);
     assert.equal((await initiallyUnknown.values({ids:[retried.vars.find(v=>v.path==='top.data').id],time:3})).values[parent.id],'11xz');
     const h=clientHarness({fileKey:'test',selected:['top.data[3]','top.data[2]']},{vars:metadata.vars}); await h.flush();
@@ -348,4 +348,68 @@ test('RTL范围方向未知或VCD位号超出已知范围时不猜测总线位�
         const metadata=await session.open(trace,{roots:[root],files:[file]});
         assert.equal(metadata.vars.length,4,rtl); assert.ok(metadata.vars.every(signal=>signal.width===1),rtl);
     }
+});
+
+test('重复作用域声明去重后仍通过bind识别检查器总线', async t => {
+    const root = await fs.mkdtemp(path.join(os.tmpdir(), 'svtools-wave-duplicate-'));
+    t.after(async () => { await fs.rm(root, { recursive: true, force: true }); });
+    const design = path.join(root, 'design.sv'), checker = path.join(root, 'checker.sv'), trace = path.join(root, 'duplicate.vcd');
+    await fs.writeFile(design, 'module tb; afifo u_afifo(); endmodule\n'
+        + 'module afifo(input clk, input [3:0] i_data_wr, output [3:0] o_data_rd, output [3:0] r_wr_ptr, output [3:0] w_wr_ptr_rd_gray); endmodule\n');
+    await fs.writeFile(checker, 'module ck_afifo(input clk, input [3:0] i_data_wr, input [3:0] o_data_rd, input [3:0] r_wr_ptr, input [3:0] w_wr_ptr_rd_gray); endmodule\n'
+        + 'bind afifo ck_afifo #(.W(4)) u_ck_afifo (.clk(clk), .i_data_wr(i_data_wr), .o_data_rd(o_data_rd), .r_wr_ptr(r_wr_ptr), .w_wr_ptr_rd_gray(w_wr_ptr_rd_gray));\n');
+    const groups = [['i_data_wr', ['a', 'b', 'c', 'd']], ['o_data_rd', ['e', 'f', 'g', 'h']],
+        ['r_wr_ptr', ['j', 'k', 'l', 'm']], ['w_wr_ptr_rd_gray', ['n', 'o', 'p', 'q']]];
+    const bits = () => groups.map(([name, ids]) => ids.map((id, at) => '$var wire 1 ' + id + ' ' + name + ' [' + (3 - at) + '] $end').join(' ')).join(' ');
+    const declarations = bits() + ' $var wire 1 i clk $end';
+    const checkerBits = bits() + ' $var wire 1 i clk $end';
+    const vcd = ['$scope module tb $end',
+        '$scope module u_afifo $end', declarations, '$upscope $end',
+        '$scope module u_afifo $end', declarations,
+        '$scope module u_ck_afifo $end', checkerBits, '$upscope $end',
+        '$upscope $end', '$upscope $end', '$enddefinitions $end',
+        '#0 1a 0b 1c 0d 0e 1f 1g 0h 0i 0j 1k 0l 1m 1n 1o 0p 0q',
+        '#5 0a 1i 1j'].join('\n');
+    await fs.writeFile(trace, vcd);
+    const files = [design, checker], context = { roots: [root], files };
+    const plain = new VcdSession(); t.after(() => plain.dispose());
+    const raw = await plain.open(trace);
+    assert.equal(raw.vars.filter(v => v.path === 'tb.u_afifo.clk').length, 1, '同一路径的重复声明只保留一条');
+    assert.deepEqual(raw.scopes.map(s => s.path), ['tb', 'tb.u_afifo', 'tb.u_afifo.u_ck_afifo'], '重复作用域合并并保留检查器子作用域');
+    assert.equal(raw.vars.length, 34, '保留不同路径的别名，去掉重复树');
+    // 没有初始源码上下文时也能在后续 roles 刷新中识别 bind 检查器并合并总线。
+    const refreshed = await plain.roles(context);
+    assert.equal(refreshed.vars.length, 10);
+    const refreshedBus = refreshed.vars.find(v => v.path === 'tb.u_afifo.u_ck_afifo.i_data_wr');
+    assert.equal(refreshedBus.width, 4);
+    assert.equal((await plain.values({ ids: [refreshedBus.id], time: 0 })).values[refreshedBus.id], '1010');
+    const session = new VcdSession(); t.after(() => session.dispose());
+    const metadata = await session.open(trace, context);
+    assert.deepEqual(metadata.scopes.map(s => s.path), ['tb', 'tb.u_afifo', 'tb.u_afifo.u_ck_afifo']);
+    const child = metadata.scopes[2];
+    assert.equal(metadata.scopes[child.parentId].path, 'tb.u_afifo');
+    assert.ok(metadata.vars.every(v => metadata.scopes[v.scopeId]), '变量 scopeId 同步指向重映射后的作用域');
+    assert.ok(!metadata.vars.some(v => /\[\d+\]$/.test(v.name)), '检查器的逐位声明已恢复为总线');
+    const checkerBus = metadata.vars.find(v => v.path === 'tb.u_afifo.u_ck_afifo.i_data_wr');
+    assert.ok(checkerBus, 'bind 检查器总线存在');
+    assert.deepEqual({ width: checkerBus.width, range: checkerBus.range, role: checkerBus.role, bits: checkerBus.bitPaths.length },
+        { width: 4, range: '[3:0]', role: 'input', bits: 4 });
+    assert.equal((await session.values({ ids: [checkerBus.id], time: 0 })).values[checkerBus.id], '1010');
+    assert.equal((await session.values({ ids: [checkerBus.id], time: 5 })).values[checkerBus.id], '0010');
+    const ptr = metadata.vars.find(v => v.path === 'tb.u_afifo.u_ck_afifo.r_wr_ptr');
+    assert.equal(ptr.width, 4); assert.equal(ptr.role, 'input');
+    assert.equal((await session.values({ ids: [ptr.id], time: 0 })).values[ptr.id], '0101');
+    assert.equal((await session.values({ ids: [ptr.id], time: 5 })).values[ptr.id], '1101');
+    assert.equal(metadata.vars.length, 10, '四条检查器总线 + 四条 DUT 总线 + 两个 clk 别名');
+    assert.ok(metadata.vars.some(v => v.path === 'tb.u_afifo.i_data_wr') && metadata.vars.some(v => v.path === 'tb.u_afifo.u_ck_afifo.i_data_wr'), '不同路径的别名都保留');
+});
+
+test('单比特范围只显示一次，向量范围保持原样', () => {
+    const { normalizeDisplayName } = require('../src/waveform/vcd-normalize');
+    const scalar = { name: 'tkeep[0:0]', range: '[0:0]', width: 1, path: 'tb.tkeep[0:0]' };
+    assert.deepEqual(normalizeDisplayName(scalar), { ...scalar, name: 'tkeep', referenceName: 'tkeep' });
+    const bit = normalizeDisplayName({ name: 'd[7]', range: '[7]', width: 1 });
+    assert.equal(bit.name, 'd'); assert.equal(bit.referenceName, 'd');
+    const vector = { name: 'data', range: '[7:0]', width: 8 };
+    assert.equal(normalizeDisplayName(vector), vector);
 });

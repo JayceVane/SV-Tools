@@ -51,8 +51,64 @@ function packedRanges(model, scope, positions) {
     return result;
 }
 
+/**
+ * 提取模块级 `bind <target-module> <type> [#(...)] <instance>(...);` 的实例事实。
+ * Questa 会把绑定检查器（如 `u_ck_afifo`）作为目标的子作用域写进 VCD，
+ * 但 `bind` 不是常规实例语句，`model.instances` 里没有它；不补这一步，
+ * 检查器的端口总线就无法按 RTL 恢复，全部退化成逐位声明。
+ * 实例限定目标（`bind top.dut` / `bind module:instance`）不按模块类型生效，这里跳过。
+ * @param {{model:object}} record 已解析源码
+ * @returns {{target:string,type:string,name:string}[]}
+ */
+function bindInstances(record) {
+    const model = record?.model;
+    if (!model) return [];
+    const tokens = model.significantTokens, pairs = model.delimiterPairs, found = [];
+    for (let index = 0; index < tokens.length; index++) {
+        if (tokens[index].value !== 'bind' || tokens[index].kind !== 'identifier') continue;
+        const target = tokens[index + 1], typeToken = tokens[index + 2];
+        if (!target || target.kind !== 'identifier' || !typeToken || typeToken.kind !== 'identifier') continue;
+        let cursor = index + 3;
+        // `bind target.instance` / `bind target:instance` 的 typeToken 不是标识符，会在上面跳过；
+        // 它们只作用于特定实例，不能挂到模块的所有实例上。
+        let type = typeToken.value;
+        while (tokens[cursor]?.value === '::' && tokens[cursor + 1]?.kind === 'identifier') { type += '::' + tokens[cursor + 1].value; cursor += 2; }
+        if (tokens[cursor]?.value === '#') {
+            if (tokens[cursor + 1]?.value !== '(') continue;
+            const close = pairs.get(cursor + 1);
+            if (close === undefined) continue;
+            cursor = close + 1;
+        }
+        let parsed = false;
+        while (tokens[cursor]?.kind === 'identifier') {
+            const name = tokens[cursor].value; cursor++;
+            while (tokens[cursor]?.value === '[') { const close = pairs.get(cursor); if (close === undefined) break; cursor = close + 1; }
+            if (tokens[cursor]?.value !== '(') break;
+            const close = pairs.get(cursor);
+            if (close === undefined) break;
+            found.push({ target: target.value, type, name });
+            parsed = true;
+            cursor = close + 1;
+            if (tokens[cursor]?.value !== ',') break;
+            cursor++;
+        }
+        if (parsed) index = cursor;
+    }
+    return found;
+}
+
+/** 把 bind 实例挂到目标模块单元上，让后续作用域路径遍历可解析到检查器定义。 */
+function addBindInstances(units, bindings) {
+    for (const binding of bindings) for (const unit of units.get(binding.target) || []) {
+        if (!unit) continue;
+        const types = unit.instances.get(binding.name) || [];
+        if (!types.includes(binding.type)) types.push(binding.type);
+        unit.instances.set(binding.name, types);
+    }
+}
+
 /** @param {object[]} records 已解析源码。@returns {Map<string,object[]>} 紧凑作用域事实；不进行预处理或详细化。 */
-function createRoleIndex(records) {
+function createRoleIndex(records, { applyBindings = true } = {}) {
     const units = new Map();
     for (const { model } of records) {
         const positions = new Map(model.significantTokens.map((token, index) => [token.start, index]));
@@ -85,6 +141,7 @@ function createRoleIndex(records) {
             units.get(scope.name).push(entry);
         }
     }
+    if (applyBindings) addBindInstances(units, records.flatMap(record => bindInstances(record)));
     return units;
 }
 const unique = entries => entries?.length === 1 ? entries[0] : null;
@@ -168,7 +225,7 @@ async function readSignalRoles(vars, context) {
     if (context.truncated || context.files?.length > MAX_FILES) return { vars, sourceRoleNote: '方向未知：RTL候选或脏缓冲区超过扫描预算' };
     const roots = await Promise.all(context.roots.map(root => fs.realpath(root)));
     const overlays = new Map((context.documents || []).map(item => [path.resolve(item.file), item.text]));
-    const units = new Map(), warnings = []; let bytes = 0, skipped = 0;
+    const units = new Map(), bindings = [], warnings = []; let bytes = 0, skipped = 0;
     for (const file of (context.files || []).slice(0, MAX_FILES)) {
         try {
             if (isExcludedSourcePath(file)) continue;
@@ -188,7 +245,9 @@ async function readSignalRoles(vars, context) {
             }
             bytes += Buffer.byteLength(text);
             if (Buffer.byteLength(text) > MAX_FILE_BYTES || bytes > MAX_BYTES) { skipped++; break; }
-            for (const [name, entries] of createRoleIndex([{ file, model: parseDocument(text) }])) {
+            const model = parseDocument(text);
+            bindings.push(...bindInstances({ file, model }));
+            for (const [name, entries] of createRoleIndex([{ file, model }], { applyBindings: false })) {
                 if (!units.has(name)) units.set(name, []);
                 units.get(name).push(...entries);
             }
@@ -196,7 +255,12 @@ async function readSignalRoles(vars, context) {
     }
     // 扫描不完整时不能排除漏读文件中的重复定义，统一保留未知。
     if (skipped) return { vars, sourceRoleNote: `方向未知：RTL扫描不完整（${skipped}个文件不可读取或超预算）${warnings.length ? ' · ' + warnings.join('；') : ''}` };
-    const result = classifySignals(vars, units), matched = result.filter(signal => signal.role !== 'unknown').length;
-    return { vars: result, sourceRoleNote: `RTL方向匹配 ${matched}/${vars.length}；其余方向未知` };
+    // 所有源码合并后再挂 bind 实例：目标模块和 bind 检查器通常不在同一文件。
+    addBindInstances(units, bindings);
+    const result = classifySignals(vars, units);
+    // 参数不是波形行（查看器默认隐藏），不计入方向匹配分母，避免把常量误报成大量未知信号。
+    const signals = result.filter(signal => !/^(?:spec)?parameter$/i.test(signal.type));
+    const matched = signals.filter(signal => signal.role !== 'unknown').length;
+    return { vars: result, sourceRoleNote: `RTL方向匹配 ${matched}/${signals.length}；其余方向未知` };
 }
-module.exports = { createRoleIndex, classifySignals, collectSourceContext, readSignalRoles };
+module.exports = { createRoleIndex, classifySignals, collectSourceContext, readSignalRoles, bindInstances, addBindInstances };
