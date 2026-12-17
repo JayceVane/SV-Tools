@@ -67,7 +67,7 @@ const help=`SV Tools headless CLI (API 1)
   note reanchor --note <id> --expect <etag> --file <hdl> --offset <utf16> [--end <utf16>] [--symbol]
   note export [--note <id>|--topic <name>] [--format md|html|pdf] [--out <dir>] [--final]
   review validate|list                 校验或列举 svtools.review.json
-  review check                         核对清单引用的文件、定版 Note 与运行快照是否仍当前
+  review check                         核对材料有效性与采样对照，分别报告失效和证据冲突
   review pin --note <id> [--run <run.json>] [--anchor <file>:<line>] [--testbench <file>]
              [--check-line <n>] [--artifact <path>...]
   wave signals --file <vcd> [--query <q>] [--scope <s>] [--role input|output|inout|internal]

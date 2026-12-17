@@ -37,10 +37,11 @@ async function reviewedEvidence(root, selected) {
         if (frozen.sha256 !== selectedById.get(frozen.id).sha256) fail('EVIDENCE_STALE', '笔记在绑定仿真后已修改：' + frozen.id);
         if (frozen.binding) refs.set(frozen.binding.path, frozen.binding);
         const outcomes = new Set();
+        const records = await review.inspectRule(root, loaded, rule);
         let observedCount = 0, boundCount = 0;
         for (const event of rule.events) for (const item of event.evidence) {
             const record = loaded.observations.get(item.token);
-            const observation = await review.revealObservation(root, record);
+            const observation = records.get(item.token);
             if (observation.status === 'unavailable') fail('EVIDENCE_STALE', '笔记关联的运行证据已变化', { issues: observation.issues });
             observedCount++;
             if (record.run) boundCount++;
@@ -52,7 +53,7 @@ async function reviewedEvidence(root, selected) {
             }
         }
         const status = boundCount === 0 ? 'unbound'
-            : boundCount < observedCount || outcomes.has('pending_review') || outcomes.has('inconclusive') ? 'pending_review'
+            : boundCount < observedCount || outcomes.has('pending_review') || outcomes.has('inconclusive') || outcomes.has('conflict') || outcomes.has('reported_pass') ? 'pending_review'
                 : 'review_recorded';
         verification.set(frozen.id, { status, outcomes: [...outcomes].sort() });
     }

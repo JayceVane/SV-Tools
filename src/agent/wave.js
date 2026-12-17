@@ -128,11 +128,16 @@ async function openTrace(input) {
         // source-roles 需要 vars；direction 标注在导出/查询输出里按需补。
         vars: meta.vars,
     };
-    return {
+    const trace = {
         options, file, handle, close, sourceStat: stat, meta: normalized,
+        queryValues(input) {
+            if (handle === null) fail('INVALID_ARGUMENT', '波形已关闭');
+            return values(trace, input);
+        },
         stats: { cached: false, parseMs: Date.now() - startedAt, loadMs: Date.now() - startedAt,
             fileBytes: stat.size, eventCount: normalized.eventCount },
     };
+    return trace;
 }
 
 // ---------------------------------------------------------------------------
@@ -262,7 +267,7 @@ async function values(trace, input) {
     const out = Object.fromEntries(variables.map(variable => [variable.path, decodedValue(found[variable.id], variable)]));
     return result('wave.values', {
         file: trace.file, at: tickString(at), timescale: trace.meta.timescale || null,
-        timeText: model.formatTime(at, secondsPerTick(trace.meta.timescale)),
+        timeText: model.formatTime(at, secondsPerTick(trace.meta.timescale)), sampling: 'timestamp_end',
         values: out, stats: trace.stats
     });
 }
@@ -405,7 +410,8 @@ async function sample(trace, input) {
     const raw = call(() => nativeApi().waveSample(trace.handle, null, pathOf(trace, clockIds[0]),
         clockEdge, ids.map(id => pathOf(trace, id)).join(','), from, to, limit, conditions));
     return result('wave.sample', {
-        file: trace.file, clock: names.get(clockIds[0]).path, clockEdge, from: tickString(from + 1), to: tickString(to),
+        file: trace.file, clock: names.get(clockIds[0]).path, clockEdge, sampling: 'timestamp_end',
+        from: tickString(from + 1), to: tickString(to),
         timescale: trace.meta.timescale || null, ...(conditions.length ? { where: conditions } : {}),
         scannedEdges: raw.scannedEdges, matched: raw.matched, truncated: raw.next !== null,
         next: raw.next === null ? null : tickString(Number(raw.next) + 1),

@@ -19,7 +19,7 @@ class Element {
     click() { this.events.click?.({target:this}); }
 }
 
-test('设计讲解允许先读预期，返回同一事件时不会混入上一轮的异步结果', () => {
+function reviewClient(saved = {}) {
     const elements = new Map(), sent = [];
     const get = id => {
         if (!elements.has(id)) {
@@ -33,13 +33,19 @@ test('设计讲解允许先读预期，返回同一事件时不会混入上一�
     const context = vm.createContext({
         document: { getElementById: get, createElement: tag => Object.assign(new Element(tag), { focus() {} }) },
         window: { addEventListener: (_, callback) => { receive = data => callback({ data }); } },
-        acquireVsCodeApi: () => ({ getState: () => ({}), setState() {}, postMessage: data => sent.push(data) }),
+        acquireVsCodeApi: () => ({ getState: () => saved, setState() {}, postMessage: data => sent.push(data) }),
     });
     vm.runInContext(fs.readFileSync(path.join(__dirname, '../src/design/review-client.js'), 'utf8'), context);
+    return { get, sent, receive };
+}
+
+test('设计讲解允许先读预期，返回同一事件时不会混入上一轮的异步结果', () => {
+    const { get, sent, receive } = reviewClient();
     const steps = ['t0', 't1'].map(id => ({ id, title: id, expected: '预期 ' + id, flow: [], refs: [],
         evidence: [{ token: id, variant: 'a' }] }));
     steps[0].interfaces = ['hold'];
-    receive({ type: 'review', revision: 1, title: 'fixture', rules: [{
+    steps[0].expectedValues = [{ label: '保持次数', value: '3', encoding: 'unsigned' }];
+    receive({ type: 'review', revision: 1, title: 'fixture', initialMode: 'derive', rules: [{
         id: 'r', title: 'rule', group: '控制器', variants: [{ id: 'a', label: 'A' }], events: steps,
         interfaces: [{ id: 'hold', title: 'hold', status: 'unresolved', rationale: '待确认',
             from: { module: '引擎', expectation: '保证', refs: [] },
@@ -48,8 +54,9 @@ test('设计讲解允许先读预期，返回同一事件时不会混入上一�
             impacts: [{ event: 't1', note: '核对有效输出' }], sourceDiffs: [{ label: '查看 RTL 差异', token: 'diff-0' }] }],
     }] });
     assert.equal(get('expected').textContent, '预期 t0');
+    assert.equal(get('expected-values').hidden, true);
     assert.equal(get('observed').hidden, true);
-    assert.equal(sent.some(item => item.type === 'observation'), false);
+    assert.equal(sent.some(item => ['observation', 'overview', 'sample'].includes(item.type)), false);
     assert.equal(get('rules').children[0].textContent, '控制器');
     assert.equal(get('interface-review').hidden, false);
     const card = get('interfaces').children[0];
@@ -65,6 +72,7 @@ test('设计讲解允许先读预期，返回同一事件时不会混入上一�
     assert.equal(sent.at(-1).type, 'diff');
     assert.equal(sent.at(-1).token, 'diff-0');
     get('reveal').onclick();
+    assert.equal(get('expected-values').hidden, false);
     const old = sent.at(-1);
     change.children[3].children[0].children[0].onclick();
     assert.equal(get('expected').textContent, '预期 t1');
@@ -78,6 +86,54 @@ test('设计讲解允许先读预期，返回同一事件时不会混入上一�
     receive({ ...current, status: 'not_triggered', text: '新结果', refs: [] });
     assert.equal(get('observed').children[0].children[1].textContent, '目标场景未触发');
 });
+test('快速核验自动定位冲突，未触发单独标识，切换推导模式清除结果并拒绝迟到的消息', () => {
+    const saved = {};
+    const { get, sent, receive } = reviewClient(saved);
+    const events = ['delivery', 'coverage', 'data'].map(id => ({
+        id, title: id, flow: [], refs: [], expected: id, evidence: [{ token: id, variant: 'a' }],
+    }));
+    const rule = { id: 'r', title: '接口', events, variants: [{ id: 'a', label: '运行 A' }] };
+    const rows = events.map(({ id }, i) => ({ token: id, status: ['passed', 'not_triggered', 'conflict'][i],
+        reported: i === 1 ? 'not_triggered' : 'passed', text: '导入记录', refs: [] }));
+    rows[2].refs = [{ token: 'ref', label: '波形', hasSample: true }];
+    rows[2].samples = [{ token: 'ref', time: '55 ns', values: { q: { bits: '11' } },
+        checks: [{ status: 'mismatch', signal: 'q', actual: '3', expected: { encoding: 'unsigned', value: '4' } }] }];
+    receive({ type: 'review', revision: 1, title: 'test', rules: [rule] });
+    const first = sent.at(-1);
+    assert.equal(first.type, 'overview');
+    receive({ ...first, rows });
+    assert.equal(get('expected').textContent, 'data');
+    assert.equal(get('observed').hidden, false);
+    const result = get('observed').children[0];
+    assert.match(result.children[1].textContent, /证据冲突/);
+    assert.match(result.children[2].textContent, /预期 4，波形 3/);
+    assert.match(result.children.at(-1).children[0].textContent, /55 ns · 时间戳终值/);
+    assert.equal(sent.at(-1), first, '绑定采样不重复读取');
+    assert.equal(get('steps').children[0].children[1].children[0].children[1].textContent, '摘要通过');
+    assert.equal(get('steps').children[1].children[1].children[0].children[1].textContent, '未触发');
+    get('previous').onclick();
+    const again = sent.at(-1);
+    assert.equal(again.token, 'coverage');
+    receive({ ...again, status: 'unavailable', issues: [{ reason: 'changed', label: 'RTL', path: 'pipe.sv' }], refs: [] });
+    assert.match(get('observed').children[0].children[1].textContent, /待复验/);
+    get('derive').onclick();
+    assert.equal(saved.mode, 'derive');
+    assert.equal(get('observed').hidden, true);
+    assert.ok(get('steps').children.every(node => !node.children.length));
+    get('quick').onclick();
+    const pending = sent.at(-1);
+    get('derive').onclick();
+    assert.equal(sent.at(-1).type, 'cancel-overview');
+    receive({ ...pending, rows });
+    assert.equal(get('observed').hidden, true);
+    receive({ type: 'review', revision: 2, title: 'test', rules: [rule], focusEvent: 'delivery' });
+    get('quick').onclick();
+    const next = sent.at(-1);
+    get('steps').children[1].onclick();
+    receive({ ...next, rows });
+    assert.equal(get('expected').textContent, 'coverage', '优先保留主动选择');
+});
+
 function client() {
     let document;
     const createElement = tag => { const element = new Element(tag); element.focus = () => { document.activeElement = element; }; return element; };
@@ -224,11 +280,34 @@ test('Vivado IP 分组初始折叠，展开后可打开原文件，标题显示�
 test('进展页只读显示过期证据并保留展开状态，打开证据只发宿主令牌',()=>{
     const c=client(),module={id:'m',name:'<module>',stage:'verification-submitted',verification:'stale',designCurrent:true,candidateId:'c',responsibility:'<script>',owner:{actor:'verifier',role:'verification'},requirements:['R1'],blockedBy:[],references:[{id:'link',label:'Evidence'}]};
     module.verificationPlan={};module.preparation='claimed';module.preparationOwner='dv-planner';
+    module.stage='accepted';module.staleReason={kind:'verification_input',path:'sim/tb.sv'};
     const payload={projection:'progress',progress:{available:true,title:'Design',top:'top',revision:3,summary:{total:1,designSubmitted:1,accepted:0,stale:1},acceptance:{level:'system',ready:false},modules:[module]}};
     c.receive(payload);const tree=c.elements.get('tree');assert.equal(tree.getAttribute('role'),'region');const card=tree.children.find(item=>item.tagName==='details');assert.match(card.children[0].textContent,/待复验/);
-    assert.ok(tree.children.some(item=>/验收范围：工程/.test(item.textContent)));assert.ok(card.children[1].children.some(item=>/准备负责人：dv-planner/.test(item.textContent)));
+    assert.ok(tree.children.some(item=>/验收范围：工程/.test(item.textContent)));
+    assert.doesNotMatch(card.children[0].textContent, /已核验/);
+    assert.match(card.children[0].children[0].textContent, /验证输入.*sim\/tb.sv/);
+    const details=card.children[1].children.find(item=>item.tagName==='details');
+    assert.ok(!details.open);
+    assert.ok(details.children.some(item=>/准备负责人：dv-planner/.test(item.textContent)));
     card.open=true;card.events.toggle();c.receive(payload);const restored=tree.children.find(item=>item.tagName==='details');assert.equal(restored.open,true);
     restored.children[1].children.find(item=>item.tagName==='button').click();assert.equal(c.messages.at(-1).action,'openProgress');assert.equal(c.messages.at(-1).linkId,'link');
     for(const id of ['tools','add','vivadoTools'])assert.equal(c.elements.get(id).hidden,true);
     c.receive({projection:'files'});assert.equal(tree.getAttribute('role'),'tree');assert.equal(c.elements.get('add').hidden,false);
+});
+
+test('进展页区分待验证、上次验证失败后的待复验与已核验后的待复验',()=>{
+    const c=client();
+    const base={id:'m',verification:'stale',designCurrent:false,candidateId:'c',responsibility:'r',requirements:['R1'],blockedBy:[],references:[]};
+    const modules=[
+        {...base,id:'never',name:'never',stage:'design-submitted',verification:'not_run',staleReason:{kind:'design_input',path:'rtl/a.sv'}},
+        {...base,id:'failed',name:'failed',stage:'verification-failed',staleReason:{kind:'verification_input',path:'sim/tb.sv'}},
+        {...base,id:'accepted',name:'accepted',stage:'accepted',staleReason:{kind:'verification_input',path:'sim/tb.sv'}},
+    ];
+    c.receive({projection:'progress',progress:{available:true,title:'D',top:'top',revision:1,summary:{total:3,designSubmitted:1,accepted:0,stale:3},acceptance:null,modules}});
+    const cards=c.elements.get('tree').children.filter(item=>item.tagName==='details');
+    assert.match(cards[0].children[0].textContent,/never · 待验证/);
+    assert.match(cards[0].children[0].children[0].textContent,/设计输入已变更或缺失.*rtl\/a\.sv/);
+    assert.match(cards[1].children[0].textContent,/failed · 验证失败 · 待复验/);
+    assert.match(cards[2].children[0].textContent,/accepted · 待复验/);
+    assert.doesNotMatch(cards[2].children[0].textContent,/已核验/);
 });

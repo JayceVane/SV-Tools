@@ -63,9 +63,9 @@ async function preparePin(root, id, runPath) {
 
 function suggestCheckLine(run, lines) {
     if (Number.isSafeInteger(run.case?.line) && run.case.line > 0 && run.case.line <= lines.length) return run.case.line;
-    if (typeof run.case?.id !== 'string' || !run.case.id.trim()) return 1;
+    if (typeof run.case?.id !== 'string' || !run.case.id.trim()) return undefined;
     const index = lines.findIndex(line => line.includes(run.case.id) && /\bcheck_\w+\s*\(/.test(line));
-    return index >= 0 ? index + 1 : 1;
+    return index >= 0 ? index + 1 : undefined;
 }
 
 function appendPin(manifest, id, content, prepared, selection) {
@@ -101,7 +101,7 @@ function appendPin(manifest, id, content, prepared, selection) {
         id: ruleId, title, module: moduleName, group: 'Note 定版',
         contract: '设计说明见定版 Note。',
         mechanism: '从 RTL 锚点核对实现。',
-        stimulus: '激励与判据见测试台所选行。',
+        stimulus: line ? '激励与判据见测试台所选行。' : '请在测试台中核对激励与判据，尚未指定检查行。',
         checker: '结合运行记录和产物核对结论。',
         variants: [{ id: 'run', label: runName, inputs: [...inputs.values()], run: runId }],
         events: [{
@@ -109,7 +109,7 @@ function appendPin(manifest, id, content, prepared, selection) {
             flow: [{ label: '复核', detail: '核对实现与测试检查，再查看本次运行产物。', active: true }],
             refs: [
                 { file: inputs.get(anchor.path), label: '定位 RTL 锚点', line: anchor.line },
-                { file: inputs.get(testbench), label: '定位测试检查', line }
+                { file: inputs.get(testbench), label: line ? '定位测试检查' : '打开测试台', line }
             ],
             observations: [{
                 variant: 'run', status: 'pending_review', text: '结合日志和波形，核对测试检查是否触发及其结果。', refs
@@ -128,7 +128,8 @@ async function manifestDigest(root) {
 async function savePin(root, id, prepared, selection, checkSaved = () => {}) {
     const { anchor, testbench, line, artifacts } = selection;
     const testSource = prepared.sources.get(testbench);
-    if (!prepared.anchors.includes(anchor) || !testSource || !Number.isSafeInteger(line) || line < 1 || line > testSource.lines.length
+    if (!prepared.anchors.includes(anchor) || !testSource || (line !== undefined &&
+        (!Number.isSafeInteger(line) || line < 1 || line > testSource.lines.length))
         || !artifacts.length || artifacts.length > ARTIFACT_LIMIT || artifacts.some(item => !prepared.run.artifacts.includes(item))) {
         throw new Error('定版位置或产物选择无效。');
     }
@@ -224,11 +225,11 @@ async function pinFromEditor(vscode, note) {
     if (!testbench) return;
     const { lines } = sources.get(testbench);
     const line = await window.showInputBox({
-        title: '确认测试检查的行号',
+        title: '确认测试检查的行号，留空仅关联测试台',
         prompt: testbench,
-        value: String(suggestCheckLine(run, lines)),
+        value: String(suggestCheckLine(run, lines) ?? ''),
         validateInput(value) {
-            return /^\d+$/.test(value) && Number(value) >= 1 && Number(value) <= lines.length
+            return !value || /^\d+$/.test(value) && Number(value) >= 1 && Number(value) <= lines.length
                 ? undefined : '请输入文件内的行号';
         }
     });
@@ -244,7 +245,7 @@ async function pinFromEditor(vscode, note) {
     }
     const affected = new Set([await history.resolveNotePath(root, id), MANIFEST, prepared.runFile.path, ...run.inputs.map(item => item.path),
         ...artifacts.map(item => item.path)].map(pathKey));
-    return savePin(root, id, prepared, { anchor, testbench, line: Number(line), artifacts }, () => {
+    return savePin(root, id, prepared, { anchor, testbench, line: line ? Number(line) : undefined, artifacts }, () => {
         if (workspace.textDocuments.some(document => document.isDirty && document.uri.scheme === 'file'
             && affected.has(pathKey(relativePath(root, document.uri.fsPath))))) {
             throw new Error('请先保存相关 Note、源码或清单中的编辑。');

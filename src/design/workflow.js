@@ -28,32 +28,59 @@ async function createPlan(input){
     return result('design.plan',{plan,planFile,report:markdownFile,revision:0},null,[],[{kind:'plan',path:path.resolve(root,planFile)},{kind:'report',path:path.resolve(root,markdownFile)}]);
 }
 function record(state,id){return Object.hasOwn(state.modules,id)?state.modules[id]:{stage:'planned'};}
-const currentCandidates=new WeakMap();
-function candidateCurrent(ctx,module,item){
-    let memo=currentCandidates.get(ctx);if(!memo){memo=new Map();currentCandidates.set(ctx,memo);}
-    if(!memo.has(module.id))memo.set(module.id,computeCandidateCurrent(ctx,module,item));
+const candidateIssues = new WeakMap();
+function candidateIssue(ctx, module, item) {
+    let memo = candidateIssues.get(ctx);
+    if (!memo) { memo = new Map(); candidateIssues.set(ctx, memo); }
+    if (!memo.has(module.id)) memo.set(module.id, computeCandidateIssue(ctx, module, item));
     return memo.get(module.id);
 }
-async function computeCandidateCurrent(ctx,module,item){
-    if(!item.candidate||item.candidate.contractHash!==contract.contractHash(ctx.plan,module)||!await files.unchanged(ctx.root,item.candidate.inputs)||!await files.artifactCurrent(ctx.root,item.candidate.report))return false;
+async function candidateCurrent(ctx, module, item) {
+    return !await candidateIssue(ctx, module, item);
+}
+async function computeCandidateIssue(ctx, module, item) {
+    if (!item.candidate) return { kind: 'no_candidate' };
+    if (item.candidate.contractHash !== contract.contractHash(ctx.plan, module)) return { kind: 'contract' };
+    const changed = await files.firstChanged(ctx.root, item.candidate.inputs);
+    if (changed) return { kind: 'design_input', path: changed.path };
+    if (!await files.artifactCurrent(ctx.root, item.candidate.report))
+        return { kind: 'design_report', path: item.candidate.report.path };
     if (item.candidate.noteExport) {
         try { await notes.inspectExport(ctx.root, await files.json(ctx.root, item.candidate.report.path, notes.MAX_MANIFEST)); }
-        catch { return false; }
+        catch { return { kind: 'note_export', path: item.candidate.report.path }; }
     }
     for(const dependency of module.dependencies){
         const target=ctx.plan.modules.find(other=>other.id===dependency.module),saved=record(ctx.state,dependency.module);
-        if(item.candidate.dependencies?.[dependency.module]!==saved.candidate?.id||!await candidateCurrent(ctx,target,saved))return false;
-        if(dependency.gate==='accepted'&&(saved.stage!=='accepted'||!saved.verification?.valid||!await evidenceCurrent(ctx,saved)))return false;
+        if (item.candidate.dependencies?.[dependency.module] !== saved.candidate?.id || !await candidateCurrent(ctx, target, saved))
+            return { kind: 'dependency', module: dependency.module };
+        if (dependency.gate === 'accepted' && (saved.stage !== 'accepted' || !saved.verification?.valid || !await evidenceCurrent(ctx, saved)))
+            return { kind: 'dependency_review', module: dependency.module };
     }
-    return true;
 }
-async function evidenceCurrent(ctx,item){if(!item.verification||item.verification.validationVersion!==evidence.VERSION)return false;if(!await files.unchanged(ctx.root,item.verification.inputs))return false;for(const artifact of item.verification.artifacts)if(!await files.artifactCurrent(ctx.root,artifact))return false;return true;}
+async function evidenceIssue(ctx, item) {
+    if (!item.verification || item.verification.validationVersion !== evidence.VERSION) return { kind: 'validation_version' };
+    const changed = await files.firstChanged(ctx.root, item.verification.inputs);
+    if (changed) return { kind: 'verification_input', path: changed.path };
+    for (const artifact of item.verification.artifacts) {
+        if (!await files.artifactCurrent(ctx.root, artifact)) return { kind: 'artifact', path: artifact.path };
+    }
+}
+async function evidenceCurrent(ctx, item) { return !await evidenceIssue(ctx, item); }
 async function progressFrom(ctx){
     const modules=[];
-    for(const module of ctx.plan.modules){const item=record(ctx.state,module.id),current=await candidateCurrent(ctx,module,item),prepared=await preparation.current(ctx,module,item),verified=current&&await evidenceCurrent(ctx,item)&&(!module.verificationPlan?.preparationRequired||prepared);
+    for(const module of ctx.plan.modules){
+        const item = record(ctx.state, module.id), issue = await candidateIssue(ctx, module, item);
+        const current = !issue, prepared = await preparation.current(ctx, module, item);
+        let staleReason = item.candidate ? issue : undefined;
+        if (current && item.verification) {
+            staleReason = await evidenceIssue(ctx, item);
+            if (!staleReason && module.verificationPlan?.preparationRequired && !prepared)
+                staleReason = { kind: 'preparation' };
+        }
+        const verified = current && !staleReason;
         const stage=item.stage||'planned';
         const verification=!item.verification?'not_run':!verified?'stale':!item.verification.valid?'failed':stage==='accepted'?'accepted':'submitted';
-        modules.push({...module,stage,designCurrent:current,verification,candidateId:item.candidate?.id||null,owner:item.claim?{actor:item.claim.actor,role:item.claim.role}:null,
+        modules.push({...module,stage,designCurrent:current,verification,staleReason,candidateId:item.candidate?.id||null,owner:item.claim?{actor:item.claim.actor,role:item.claim.role}:null,
             designActor:item.designActor||null,verificationActor:item.verificationActor||null,reviewActor:item.reviewActor||null,
             independentActors:Boolean(item.designActor&&item.verificationActor&&item.designActor!==item.verificationActor),reason:item.reason||item.verification?.issues?.map(issue=>issue.message).join('；')||'',
             preparation:item.preparationClaim?'claimed':prepared?'submitted':item.preparation?'stale':'not_run',preparationOwner:item.preparationClaim?.actor||null,preparationActor:item.preparationActor||null,

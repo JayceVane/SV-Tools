@@ -15,7 +15,7 @@ function parameters(values = []) {
     }
     return validation.parameters(result);
 }
-async function create(resolved, { input, top, engine, workDir, defines, extraInputs = [], checkCurrent }) {
+async function create(resolved, { input, top, entry, engine, workDir, defines, extraInputs = [], checkCurrent }) {
     const root = resolved.options.workspace, sources = new Map(resolved.context.files.concat(resolved.context.constraints).map(item => [item.path, item.path]));
     for(const source of resolved.options.sources||[])sources.set(path.resolve(root,source),source);
     const caseName = input.caseResults || (input.module ? 'cases.json' : undefined);
@@ -37,6 +37,7 @@ async function create(resolved, { input, top, engine, workDir, defines, extraInp
         if (issues.length) fail('INVALID_ARGUMENT', issues[0].message);
     }
     for (const source of extraInputs) sources.set(path.resolve(root, source), source);
+    if (entry) sources.set(entry, entry);
     const inputs = [];
     for (const absolute of sources.keys()) {
         const relative = path.relative(root, absolute).replace(/\\/g, '/');
@@ -86,7 +87,8 @@ async function create(resolved, { input, top, engine, workDir, defines, extraInp
                 if (module) validation.cases(module, { cases }, caseIssues, 'simulation');
             } catch (cause) { caseIssues = [{ check: 'simulation', message: '功能用例结果不可用：' + cause.message }]; }
         }
-        const manifest = { schemaVersion: 1, kind: 'simulation-run', runId: randomUUID(), candidateId: candidate, inputs: identity, runConfig, stages, waveforms,
+        const manifest = { schemaVersion: 1, kind: 'simulation-run', runId: randomUUID(), candidateId: candidate,
+            entry: entry && path.relative(root, entry).split(path.sep).join('/'), inputs: identity, runConfig, stages, waveforms,
             sourceCurrent, sourceIssues, sourceBinding: 'checked-before-and-after', functionalProof: false, caseResults, completed: !error, error: error?.code || null };
         const manifestPath = path.join(workDir, 'run.json');
         await fs.writeFile(manifestPath, JSON.stringify(manifest, null, 2) + '\n', { flag: 'wx' });

@@ -36,7 +36,17 @@ async function fingerprint(root,relative,max=MAX_TEXT){
 }
 async function json(root,relative,max=MAX_TEXT){const file=await safePath(root,relative);return storage.readJson(file,max);}
 async function snapshot(root,files){let bytes=0;const result=[];for(const file of [...new Set(files)].sort()){const item=await fingerprint(root,file);bytes+=item.bytes;if(bytes>64*1024*1024)fail('SOURCE_LIMIT','模块输入总量超过64 MiB');result.push(item);}return result;}
-async function unchanged(root,items){for(const item of items||[]){try{if((await fingerprint(root,item.path)).sha256!==item.sha256)return false;}catch(error){if(['ENOENT','INVALID_PATH','UNSAFE_PATH','SOURCE_CHANGED'].includes(error.code))return false;throw error;}}return true;}
+async function firstChanged(root, items) {
+    for (const item of items || []) {
+        try {
+            if ((await fingerprint(root, item.path)).sha256 !== item.sha256) return item;
+        } catch (error) {
+            if (['ENOENT','INVALID_PATH','UNSAFE_PATH','SOURCE_CHANGED'].includes(error.code)) return item;
+            throw error;
+        }
+    }
+}
+async function unchanged(root, items) { return !await firstChanged(root, items); }
 function stateRelative(plan,planFile){return '.svtools/agent/design-workflow/'+hash(plan.id+'|'+(process.platform==='win32'?planFile.toLowerCase():planFile)).slice(0,24)+'.json';}
 async function readState(root,plan,planFile){const relative=stateRelative(plan,planFile);try{const state=await json(root,relative,16*1024*1024);if(state.schemaVersion!==1||state.planId!==plan.id||!Number.isSafeInteger(state.revision)||state.revision<0||!state.modules||Array.isArray(state.modules)||!Array.isArray(state.history)||typeof state.modules!=='object')fail('INVALID_RECORD','任务记录格式无效');return state;}catch(error){if(error.code!=='ENOENT')throw error;return {schemaVersion:1,planId:plan.id,revision:0,modules:{},history:[]};}}
 async function transaction(root,plan,planFile,expected,action){
@@ -54,4 +64,4 @@ async function transaction(root,plan,planFile,expected,action){
 }
 async function create(root,relative,content){const file=await safePath(root,relative,{missing:true});await require('./scaffold-paths').createContainedDirectories(path.dirname(file),root);await fs.writeFile(file,content,{flag:'wx'});return file;}
 async function artifactCurrent(root,item){try{return identity(await fs.lstat(await safePath(root,item.path),{bigint:true}))===item.identity;}catch(error){if(['ENOENT','INVALID_PATH','UNSAFE_PATH'].includes(error.code))return false;throw error;}}
-module.exports={safePath,fingerprint,json,snapshot,unchanged,readState,transaction,create,artifactCurrent,MAX_TEXT,MAX_ARTIFACT,hash,randomUUID};
+module.exports={safePath,fingerprint,json,snapshot,unchanged,firstChanged,readState,transaction,create,artifactCurrent,MAX_TEXT,MAX_ARTIFACT,hash,randomUUID};

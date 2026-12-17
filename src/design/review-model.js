@@ -258,6 +258,22 @@ async function readReviewRun(root, runFile) {
     const record = await json(root, runFile.path, MAX_MANIFEST);
     await verifiedFile(root, runFile);
     check(record?.schemaVersion === 1, '仿真运行记录.schemaVersion');
+    // Agent 的普通运行记录使用绝对输入路径。只在读入这一格式时归一化，
+    // 仍按原有相对路径、重复路径、文件身份和工作区边界规则验证。
+    if (record.kind === 'simulation-run') {
+        check(record.sourceCurrent === true && record.sourceBinding === 'checked-before-and-after',
+            '仿真运行记录.sourceCurrent');
+        // simulate 以 realpath 记录绝对输入路径；IDE 传入的 workspace 可能是 junction/符号链接。
+        const realRoot = await fs.realpath(root);
+        record.inputs = list(record.inputs, '仿真运行记录.inputs', 48).map(file => {
+            if (typeof file?.path !== 'string' || !path.isAbsolute(file.path)) return file;
+            return { ...file, path: path.relative(realRoot, file.path).split(path.sep).join('/') };
+        });
+        const logs = list(record.stages, '仿真运行记录.stages', 16).map(stage => stage?.log);
+        const waves = list(record.waveforms, '仿真运行记录.waveforms', 80, 0);
+        record.artifacts = [...logs, ...waves, ...(record.caseResults ? [record.caseResults] : [])];
+        record.simulator = record.runConfig?.engine;
+    }
     function readFiles(key, max) {
         const location = '仿真运行记录.' + key;
         const paths = new Set();
@@ -348,17 +364,70 @@ async function verifyObservationLink(root, link) {
     throw error;
 }
 
-async function loadReviewSample(root, link) {
+async function loadReviewSample(root, link, query = require('../agent/wave').values) {
     await verifyObservationLink(root, link);
     const file = await verifiedFile(root, link.file);
     const { at, signals, bindings } = link.sample;
-    const { data } = await require('../agent/wave').values({
-        workspace: root, file, at, exactSignals: signals, asyncOpen: true,
-    });
+    const { data } = await query({ workspace: root, file, at, exactSignals: signals, asyncOpen: true }, link.file.sha256);
     await verifiedFile(root, link.file);
     await verifyObservationLink(root, link);
-    return { time: data.timeText, values: data.values, checks: compareReviewSample(data.values, bindings) };
+    return { time: data.timeText, sampling: data.sampling, values: data.values, checks: compareReviewSample(data.values, bindings) };
+}
+
+// 只检查清单明确绑定的预期。普通波形链接由读者打开事件时按需加载。
+async function inspectObservation(root, parsed, token, query) {
+    const record = parsed.observations.get(token);
+    const observation = await revealObservation(root, record);
+    if (observation.issues) return observation;
+    const samples = [];
+    for (const ref of observation.refs) {
+        const link = parsed.links.get(ref.token);
+        if (!link.sample?.bindings.length) continue;
+        try {
+            samples.push({ token: ref.token, ...await loadReviewSample(root, link, query) });
+        } catch (error) {
+            // 采样期间文件可能被替换，失效的证据不能再用于判断或跳转。
+            const current = await revealObservation(root, record);
+            if (current.issues) return current;
+            samples.push({ token: ref.token, error: error.message });
+        }
+    }
+    const reported = observation.status;
+    const mismatch = samples.some(sample => sample.checks?.some(check => check.status === 'mismatch'));
+    const incomplete = samples.some(sample => sample.error || sample.checks?.some(check => check.status !== 'match'));
+    // 摘要通过但没有任何绑定采样时只能算 reported_pass，不能与采样一致的 passed 混用。
+    // 摘要与绑定值矛盾时保留原始说法，不能据此判定 RTL 失败；也不以单点一致覆盖失败或未触发。
+    let status = reported;
+    if (reported === 'passed') {
+        if (!samples.length) status = 'reported_pass';
+        else if (incomplete) status = mismatch ? 'conflict' : 'inconclusive';
+    }
+    return { ...observation, status, reported, samples };
+}
+
+// 按候选顺序扫描，同一运行的多个事件复用解析结果。任何时刻只持有一份波形。
+async function inspectRule(root, parsed, rule, active = () => true) {
+    let trace, digest;
+    const rows = new Map();
+    const query = async (input, sha) => {
+        if (!trace || trace.file !== input.file || digest !== sha) {
+            trace?.close();
+            trace = undefined;
+            trace = await require('../agent/wave').openTrace(input);
+            digest = sha;
+        }
+        return trace.queryValues(input);
+    };
+    try {
+        for (const variant of rule.variants) for (const event of rule.events) {
+            if (!active()) return;
+            const entry = event.evidence.find(item => item.variant === variant.id);
+            if (!entry) continue;
+            rows.set(entry.token, await inspectObservation(root, parsed, entry.token, query));
+        }
+        return rows;
+    } finally { trace?.close(); }
 }
 
 module.exports = { MANIFEST, MAX_MANIFEST, loadReview, parseReview, readReviewRun, verifiedFile, verifiedNote,
-    verifyObservationLink, revealObservation, loadReviewSample };
+    verifyObservationLink, revealObservation, loadReviewSample, inspectObservation, inspectRule };

@@ -351,7 +351,7 @@ test('编辑器定版从运行记录创建可复核快照并保留已有规则',
     }
     const rtl = artifact('engine.sv', 'module engine;\n//: 冻结 [note:nt_freeze]\nendmodule\n');
     const testbench = artifact('tb.sv', 'module tb;\ninitial check_bit();\nendmodule\n');
-    const wave = artifact('wave.vcd', 'VCD output');
+    const wave = artifact('wave.vcd', '$timescale 1 ns $end\n$scope module tb $end $var wire 1 ! hold $end $upscope $end $enddefinitions $end\n#0 0!\n#5 1!\n');
     const log = artifact('run.log', 'check result');
     artifact('run.json', JSON.stringify({ schemaVersion: 1, runId: 'run-42', entry: testbench.path,
         inputs: [rtl, testbench], artifacts: [log, { ...wave, sample: { at: '5 ns', signals: ['tb.hold'] } }] }));
@@ -381,11 +381,23 @@ test('编辑器定版从运行记录创建可复核快照并保留已有规则',
     fs.writeFileSync(file, JSON.stringify(index));
     const captured = await exportNotes(root, { note: id, final: true, out: 'reviewed-notes', imageFormat: 'md' });
     assert.deepEqual(captured.notes[0].verification, { status: 'review_recorded', outcomes: ['not_triggered'] });
+    index.rules[0].events[0].observations[0].status = 'passed';
+    fs.writeFileSync(file, JSON.stringify(index));
+    const reported = await exportNotes(root, { note: id, final: true, out: 'reported-notes', imageFormat: 'md' });
+    assert.deepEqual(reported.notes[0].verification, { status: 'pending_review', outcomes: ['reported_pass'] });
     assert.deepEqual(observed.refs.map(ref => ref.label), ['打开运行记录', 'run.log', 'wave.vcd']);
     const waveLink = review.links.get(observed.refs[2].token);
     assert.deepEqual(waveLink.sample.signals, ['tb.hold']);
     assert.equal(waveLink.sample.at, '5 ns');
     assert.equal(review.links.get(pinned.events[0].refs[1].token).line, 2);
+
+    const event = index.rules[0].events[0];
+    event.expectedValues = [{ id: 'hold', label: 'hold', encoding: 'bits', value: '0' }];
+    event.observations[0].status = 'passed';
+    event.observations[0].refs[2].sample.expect = [{ signal: 'tb.hold', id: 'hold' }];
+    fs.writeFileSync(file, JSON.stringify(index));
+    const conflict = await exportNotes(root, { note: id, final: true, out: 'conflict-notes', imageFormat: 'md' });
+    assert.deepEqual(conflict.notes[0].verification, { status: 'pending_review', outcomes: ['conflict'] });
 
     fs.writeFileSync(path.join(root, history.notePath(id)), '# 下一次定版\n');
     const second = await savePin(root, id, prepared, selection);

@@ -138,6 +138,7 @@
   "cmd.project.trace.title": "Trace Selected Signal in Project",
   "cmd.project.refresh.title": "Refresh Project",
   "cmd.design.review.title": "Open Design Walkthrough",
+  "cfg.design_reviewMode.desc": "Initial walkthrough mode. Quick shows check results, while derive hides observations until you reveal them.",
   "cmd.design.architecture.title": "Open Architecture Viewer",
   "cmd.note.open.title": "Open or Create Design Note",
   "cmd.note.history.title": "Design Note History",

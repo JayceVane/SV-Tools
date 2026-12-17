@@ -133,7 +133,7 @@ async function simulate(input, { signal } = {}) {
         fail('INVALID_ARGUMENT', 'simulate 的 --out 必须是工作区内的目录：' + (input.out || 'runs'), { out: input.out || null });
     }
     const workDir = await mkdtemp(base);
-    const recorder = await recording.create(resolved, { input, top, engine, workDir, defines: defines(options, context) });
+    const recorder = await recording.create(resolved, { input, top, entry, engine, workDir, defines: defines(options, context) });
     const runner = engine === 'xsim' ? xsimSimulate : icarusSimulate;
     let data, error;
     try { data = await runner({ options, context, entry, top, workDir, signal, recorder }); } catch (cause) { error = cause; }

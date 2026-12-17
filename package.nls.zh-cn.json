@@ -138,6 +138,7 @@
   "cmd.project.trace.title": "在工程中追踪所选信号",
   "cmd.project.refresh.title": "刷新工程",
   "cmd.design.review.title": "打开设计讲解",
+  "cfg.design_reviewMode.desc": "打开设计讲解时，quick 直接显示核验结果，derive 先独立推导，主动展开后才读取观察结果。",
   "cmd.design.architecture.title": "打开架构查看器",
   "cmd.note.open.title": "打开或创建设计笔记",
   "cmd.note.history.title": "文档历史",
