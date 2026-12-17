@@ -7,7 +7,7 @@ description: 用独立的分层伪 SystemVerilog 建立新设计或提炼已有�
 
 调用方式沿用 `svtools-agent`。先按任务选模式：
 
-- **Note／源码局部说明**：直接读取[富文本 Note 与源码锚点](references/note-anchors.md)，使用注释、选区或具名块锚点；不要求建立伪 SV 工作区或导出架构报告。
+- **Note／源码局部说明**：直接读取[富文本 Note 与源码锚点](references/note-anchors.md)，使用注释、选区或具名块锚点；把模块级 Note 的 `//: 标题 [note:ID]` 放在 `interface`／`module` 声明前（或用 `//< … //>` 区域包住声明），悬停类型名或实例名即可查看标题、摘要与「打开完整说明」。不要求建立伪 SV 工作区或导出架构报告。
 - **设计讲解**：把 Note 与一次真实仿真运行定版成 `svtools.review.json` 的一条规则，再校验并与新鲜度核对，读取[设计讲解清单](references/review.md)。读者随后在编辑器执行「SV Tools: 打开设计讲解」。
 - **新架构或事后架构报告**：执行下方建模流程。
 
