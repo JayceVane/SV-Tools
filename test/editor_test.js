@@ -320,3 +320,239 @@ test('跨文件定义检索排除电路临时文件，避免打开快照触发�
         assert.equal(searches[0].exclude, require('../src/workspace/source-policy').SOURCE_EXCLUDE_GLOB);
     } finally { providers.dispose(); }
 });
+
+// ── interface / module 使用说明 hover 回归 ────────────────────
+
+const HOVER_IFACE = [
+    '// -----------------------------------------------------------------------------',
+    '// Module      : axis_if.sv',
+    '// Description : AXI-Stream Interface',
+    '// Notes       : AXI-Stream Interface',
+    '// -----------------------------------------------------------------------------',
+    'timeunit 1ns;',
+    'interface axis_if #(',
+    '    parameter int TDATA_W = 32,',
+    '    parameter bit HAS_TLAST = 1',
+    ') (',
+    '    input logic aclk,',
+    '    input logic aresetn',
+    ');',
+    '    logic tvalid = 1\'b0;',
+    '    logic tready = 1\'b0;',
+    '    logic [TDATA_W-1:0] tdata = \'0;',
+    '    modport master (output tvalid, tdata, input tready);',
+    '    modport slave (input tvalid, tdata, output tready);',
+    '    task automatic m_send(input logic [TDATA_W-1:0] data);',
+    '    endtask',
+    '    task automatic s_recv(output logic [TDATA_W-1:0] data, input int timeout_beats = 100);',
+    '    endtask',
+    'endinterface',
+].join('\n');
+
+const HOVER_MODULE = [
+    '/** Async FIFO with independent read and write clocks. */',
+    'module axis_afifo #(',
+    '    parameter int DATA_WIDTH = 8,',
+    '    parameter int DEPTH = 128',
+    ') (',
+    '    input logic i_clk,',
+    '    input logic i_rst_n,',
+    '    axis_if.master m',
+    ');',
+    '    logic empty = 1\'b0;',
+    'endmodule',
+].join('\n');
+
+const HOVER_TB = [
+    'module tb_axis_afifo;',
+    '    localparam int DATA_WIDTH = 8;',
+    '    axis_if #(.TDATA_W(DATA_WIDTH), .HAS_TLAST(1)) m ();',
+    '    axis_if #(.TDATA_W(16)) s ();',
+    '    axis_afifo #(.DATA_WIDTH(DATA_WIDTH), .DEPTH(16)) u_axis_afifo ();',
+    'endmodule',
+].join('\n');
+
+function hoverDocument(filePath, text) {
+    const lines = text.split(/\r?\n/);
+    const starts = [];
+    let offset = 0;
+    for (const line of lines) { starts.push(offset); offset += line.length + 1; }
+    const uri = { fsPath: filePath, toString: () => 'file:///' + filePath.replace(/\\/g, '/') };
+    return {
+        uri, lines, text,
+        getText(range) {
+            if (!range) return text;
+            return text.slice(starts[range.start.line] + range.start.character, starts[range.end.line] + range.end.character);
+        },
+        offsetAt(position) { return starts[position.line] + position.character; },
+        positionAt(character) {
+            let line = 0;
+            while (line + 1 < starts.length && starts[line + 1] <= character) line++;
+            return { line, character: character - starts[line] };
+        },
+        lineAt(line) { return { text: lines[line] || '' }; },
+        getWordRangeAtPosition(position) {
+            const line = lines[position.line] || '';
+            let index = Math.min(position.character, line.length);
+            if (index === line.length || !/[A-Za-z0-9_]/.test(line[index])) index -= 1;
+            if (index < 0 || !/[A-Za-z0-9_]/.test(line[index])) return undefined;
+            let start = index, end = index + 1;
+            while (start > 0 && /[A-Za-z0-9_]/.test(line[start - 1])) start--;
+            while (end < line.length && /[A-Za-z0-9_]/.test(line[end])) end++;
+            return { start: { line: position.line, character: start }, end: { line: position.line, character: end } };
+        },
+    };
+}
+
+function hoverHarness(documents) {
+    const byPath = new Map(documents.map(doc => [doc.uri.fsPath, doc]));
+    class MarkdownString {
+        constructor(value = '') { this.value = value; }
+        appendMarkdown(value) { this.value += value; return this; }
+        appendCodeblock(value, language = '') { this.value += '\n```' + language + '\n' + value + '\n```\n'; return this; }
+    }
+    class Hover { constructor(contents, range) { this.contents = contents; this.range = range; } }
+    class Position { constructor(line, character) { this.line = line; this.character = character; } }
+    class Location { constructor(uri, position) { this.uri = uri; this.position = position; } }
+    class Range { constructor(startLine, startCharacter, endLine, endCharacter) { this.start = { line: startLine, character: startCharacter }; this.end = { line: endLine, character: endCharacter }; } }
+    const vscode = { MarkdownString, Hover, Position, Location, Range,
+        workspace: {
+            getConfiguration: () => ({ get: (_key, fallback) => fallback }),
+            findFiles: async () => [...byPath.values()].map(doc => doc.uri),
+            openTextDocument: async uri => {
+                if (!byPath.has(uri.fsPath)) throw new Error('missing ' + uri.fsPath);
+                return byPath.get(uri.fsPath);
+            },
+            asRelativePath: uri => uri.fsPath.replace('C:/ws/', ''),
+        } };
+    return vscode;
+}
+
+function wordPosition(document, lineIndex, word, occurrence = 0) {
+    const text = document.lineAt(lineIndex).text;
+    const re = new RegExp('\\b' + word.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '\\b', 'g');
+    let match, count = 0;
+    while ((match = re.exec(text))) {
+        if (count++ === occurrence) return { line: lineIndex, character: match.index + 1 };
+    }
+    throw new Error('未找到词：' + word + ' @ line ' + lineIndex);
+}
+
+test('interface 例化 hover 显示真正的使用说明卡，而不是错误的实例兜底', async () => {
+    const { createLanguageProviders } = require('../src/editor/language');
+    const iface = hoverDocument('C:/ws/rtl/axis_if.sv', HOVER_IFACE);
+    const tb = hoverDocument('C:/ws/tb/tb_axis_afifo.sv', HOVER_TB);
+    const vscode = hoverHarness([iface, tb]);
+    const providers = createLanguageProviders({ vscode, loadNativeModule: () => null });
+    try {
+        const hoverCases = [
+            { position: wordPosition(tb, 2, 'axis_if'), instance: 'm' },
+            { position: wordPosition(tb, 2, 'm'), instance: 'm' },
+            { position: wordPosition(tb, 3, 'axis_if'), instance: 's' },
+            { position: wordPosition(tb, 3, 's'), instance: 's' },
+        ];
+        for (const { position, instance } of hoverCases) {
+            const hover = await providers.provideHover(tb, position);
+            assert.ok(hover, '应有 hover');
+            const card = hover.contents.value;
+            assert.match(card, /interface axis_if/);
+            assert.match(card, /AXI-Stream Interface/);
+            assert.match(card, /`int TDATA_W = 32`/);
+            assert.match(card, /`bit HAS_TLAST = 1`/);
+            assert.match(card, /`input logic aclk`/);
+            assert.match(card, /\*\*Modports\*\* \(2\)/);
+            assert.match(card, /- `master`: output `tvalid`, `tdata`; input `tready`/);
+            assert.match(card, /- `slave`: input `tvalid`, `tdata`; output `tready`/);
+            assert.match(card, /`m_send\(data\)`/);
+            assert.match(card, /`s_recv\(data, timeout_beats\)`/);
+            assert.match(card, /\*\*Signals\*\* \(3\): `tvalid`, `tready`, `tdata`/);
+            assert.match(card, new RegExp('\\*\\*Instance\\*\\* `' + instance + '` in `tb_axis_afifo`'));
+            assert.match(card, /Defined in \[rtl\/axis_if\.sv:7\]\(file:\/\/\/C:\/ws\/rtl\/axis_if\.sv#L7\)/);
+            assert.doesNotMatch(card, /axis_if axis_if|Instance in `tb_axis_afifo`/);
+        }
+        const instance = (await providers.provideHover(tb, wordPosition(tb, 2, 'm'))).contents.value;
+        assert.match(instance, /\*\*Configuration\*\*: `#\(\.TDATA_W\(DATA_WIDTH\), \.HAS_TLAST\(1\)\)`/);
+        const moduleDoc = hoverDocument('C:/ws/rtl/axis_afifo.sv', HOVER_MODULE);
+        const port = await providers.provideHover(moduleDoc, wordPosition(moduleDoc, 7, 'm'));
+        assert.ok(port);
+        assert.match(port.contents.value, /\*\*Port\*\* `m` · `axis_if.master` in `axis_afifo`/);
+        const portType = await providers.provideHover(moduleDoc, wordPosition(moduleDoc, 7, 'axis_if'));
+        assert.ok(portType);
+        assert.match(portType.contents.value, /interface axis_if/);
+        assert.match(portType.contents.value, /AXI-Stream Interface/);
+        const declared = await providers.provideHover(iface, wordPosition(iface, 6, 'axis_if'));
+        assert.ok(declared);
+        assert.match(declared.contents.value, /interface axis_if/);
+        assert.match(declared.contents.value, /AXI-Stream Interface/);
+        assert.match(declared.contents.value, /Defined in \[rtl\/axis_if\.sv:7\]/);
+    } finally { providers.dispose(); }
+});
+
+test('module 例化 hover 带上文档说明和参数默认值，类型名与实例名都能跳转定义', async () => {
+    const { createLanguageProviders } = require('../src/editor/language');
+    const iface = hoverDocument('C:/ws/rtl/axis_if.sv', HOVER_IFACE);
+    const module = hoverDocument('C:/ws/rtl/axis_afifo.sv', HOVER_MODULE);
+    const tb = hoverDocument('C:/ws/tb/tb_axis_afifo.sv', HOVER_TB);
+    const vscode = hoverHarness([iface, module, tb]);
+    const providers = createLanguageProviders({ vscode, loadNativeModule: () => null });
+    try {
+        for (const position of [wordPosition(tb, 4, 'axis_afifo'), wordPosition(tb, 4, 'u_axis_afifo')]) {
+            const hover = await providers.provideHover(tb, position);
+            assert.ok(hover, '应有模块 hover');
+            const card = hover.contents.value;
+            assert.match(card, /module axis_afifo/);
+            assert.match(card, /Async FIFO with independent read and write clocks\./);
+            assert.match(card, /`int DATA_WIDTH = 8`/);
+            assert.match(card, /`int DEPTH = 128`/);
+            assert.match(card, /`input logic i_clk`/);
+            assert.match(card, /\*\*Instance\*\* `u_axis_afifo` in `tb_axis_afifo`/);
+            assert.match(card, /Defined in \[rtl\/axis_afifo\.sv:2\]/);
+        }
+        const ifaceDef = await providers.provideDefinition(tb, wordPosition(tb, 2, 'axis_if'));
+        assert.equal(ifaceDef.uri.fsPath, iface.uri.fsPath);
+        assert.equal(ifaceDef.position.line, 6);
+        const instanceDef = await providers.provideDefinition(tb, wordPosition(tb, 2, 'm'));
+        assert.equal(instanceDef.uri.fsPath, iface.uri.fsPath);
+        assert.equal(instanceDef.position.line, 6);
+        const moduleDef = await providers.provideDefinition(tb, wordPosition(tb, 4, 'u_axis_afifo'));
+        assert.equal(moduleDef.uri.fsPath, module.uri.fsPath);
+        assert.equal(moduleDef.position.line, 1);
+        const moduleTypeDef = await providers.provideDefinition(tb, wordPosition(tb, 4, 'axis_afifo'));
+        assert.equal(moduleTypeDef.uri.fsPath, module.uri.fsPath);
+        assert.equal(moduleTypeDef.position.line, 1);
+    } finally { providers.dispose(); }
+});
+
+test('类型定义查找命中缓存，并在 sourceCatalog 变化时失效', async () => {
+    const { createLanguageProviders } = require('../src/editor/language');
+    const iface = hoverDocument('C:/ws/rtl/axis_if.sv', HOVER_IFACE);
+    const tb = hoverDocument('C:/ws/tb/tb_axis_afifo.sv', HOVER_TB);
+    const vscode = hoverHarness([iface, tb]);
+    let searches = 0;
+    const findFiles = vscode.workspace.findFiles;
+    vscode.workspace.findFiles = async (...args) => { searches++; return findFiles(...args); };
+    const listeners = [];
+    const sourceCatalog = { onDidChange: listener => { listeners.push(listener); return { dispose: () => {} }; } };
+    const providers = createLanguageProviders({ vscode, sourceCatalog, loadNativeModule: () => null });
+    try {
+        await providers.provideDefinition(tb, wordPosition(tb, 2, 'axis_if'));
+        assert.equal(searches, 1);
+        await providers.provideDefinition(tb, wordPosition(tb, 2, 'm'));
+        assert.equal(searches, 1, '同类型应命中定义缓存');
+        for (const listener of listeners) listener();
+        await providers.provideDefinition(tb, wordPosition(tb, 3, 's'));
+        assert.equal(searches, 2, '缓存失效后应重新搜索工作区');
+    } finally { providers.dispose(); }
+});
+
+test('native 符号提取为参数化 interface/module 实例保留正确实例名与类型', () => {
+    const { createNativeLoader } = require('../src/native-loader');
+    const native = createNativeLoader({ rootDir: path.join(__dirname, '..') }).load();
+    const result = native.extractSymbols(HOVER_TB);
+    const tb = result.symbols.find(symbol => symbol.name === 'tb_axis_afifo');
+    assert.ok(tb);
+    const instances = tb.children.filter(child => child.kind === 'Instance');
+    assert.deepEqual(instances.map(item => [item.name, item.detail]), [
+        ['m', 'axis_if'], ['s', 'axis_if'], ['u_axis_afifo', 'axis_afifo'],
+    ]);
+});

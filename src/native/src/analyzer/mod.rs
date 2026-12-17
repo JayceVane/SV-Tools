@@ -200,9 +200,12 @@ fn visit_children(
                     symbols.push(sym);
                 }
             }
-            "module_instantiation" | "hierarchical_instance" => {
-                if let Some(sym) = instance_to_symbol(&node, source) {
-                    symbols.push(sym);
+            "module_instantiation" | "interface_instantiation" | "program_instantiation" => {
+                symbols.extend(instance_symbols(&node, source));
+            }
+            "hierarchical_instance" => {
+                if let Some((name, start)) = instance_name(&node, source) {
+                    symbols.push(instance_symbol(name, None, start, node.end_position()));
                 }
             }
             "task_declaration" | "function_declaration" => {
@@ -222,6 +225,10 @@ fn visit_children(
                 | "interface_declaration"
                 | "class_declaration"
                 | "package_declaration"
+                | "module_instantiation"
+                | "interface_instantiation"
+                | "program_instantiation"
+                | "hierarchical_instance"
         ) {
             if cursor.goto_first_child() {
                 visit_children(cursor, source, parent_kind, symbols);
@@ -306,14 +313,13 @@ fn var_to_symbol(node: &Node, source: &str) -> Option<SvSymbol> {
     })
 }
 
-fn instance_to_symbol(node: &Node, source: &str) -> Option<SvSymbol> {
-    // Instance name = last identifier, module type = first identifier
-    let name = find_last_identifier(node, source)?;
-    let module_type = find_first_identifier(node, source);
-    let start = node.start_position();
-    let end = node.end_position();
-
-    Some(SvSymbol {
+fn instance_symbol(
+    name: String,
+    module_type: Option<String>,
+    start: tree_sitter::Point,
+    end: tree_sitter::Point,
+) -> SvSymbol {
+    SvSymbol {
         name,
         kind: SymbolKind::Instance,
         detail: module_type,
@@ -322,7 +328,75 @@ fn instance_to_symbol(node: &Node, source: &str) -> Option<SvSymbol> {
         end_line: (end.row + 1) as u32,
         end_col: end.column as u32,
         children: Vec::new(),
-    })
+    }
+}
+
+/// 一个 module/interface 声明可以带多个 hierarchical_instance。
+/// 类型来自 instance_type 字段，实例名来自 name_of_instance.instance_name；
+/// 不能直接拿 module_instantiation 的直接子 identifier，否则会把类型名当实例名。
+fn instance_symbols(node: &Node, source: &str) -> Vec<SvSymbol> {
+    let module_type = node
+        .child_by_field_name("instance_type")
+        .and_then(|name| name.utf8_text(source.as_bytes()).ok())
+        .map(|name| name.trim().to_string());
+    let end = node.end_position();
+    let mut symbols = Vec::new();
+    let mut cursor = node.walk();
+    if cursor.goto_first_child() {
+        loop {
+            let child = cursor.node();
+            if child.kind() == "hierarchical_instance" {
+                if let Some((name, start)) = instance_name(&child, source) {
+                    symbols.push(instance_symbol(name, module_type.clone(), start, end));
+                }
+            }
+            if !cursor.goto_next_sibling() {
+                break;
+            }
+        }
+    }
+    symbols
+}
+
+fn instance_name(node: &Node, source: &str) -> Option<(String, tree_sitter::Point)> {
+    let mut cursor = node.walk();
+    if cursor.goto_first_child() {
+        loop {
+            let child = cursor.node();
+            if child.kind() == "name_of_instance" {
+                if let Some(name) = child.child_by_field_name("instance_name") {
+                    if let Ok(text) = name.utf8_text(source.as_bytes()) {
+                        return Some((text.trim().to_string(), name.start_position()));
+                    }
+                }
+                // 语法树缺少字段时退回 name_of_instance 的第一个 identifier。
+                if let Some((name, position)) = first_identifier(&child, source) {
+                    return Some((name, position));
+                }
+            }
+            if !cursor.goto_next_sibling() {
+                break;
+            }
+        }
+    }
+    None
+}
+
+fn first_identifier(node: &Node, source: &str) -> Option<(String, tree_sitter::Point)> {
+    for index in 0..node.child_count() {
+        if let Some(child) = node.child(index) {
+            if child.kind() == "identifier" || child.kind() == "simple_identifier" {
+                return child
+                    .utf8_text(source.as_bytes())
+                    .ok()
+                    .map(|text| (text.trim().to_string(), child.start_position()));
+            }
+            if let Some(found) = first_identifier(&child, source) {
+                return Some(found);
+            }
+        }
+    }
+    None
 }
 
 fn find_first_identifier(node: &Node, source: &str) -> Option<String> {
@@ -369,24 +443,6 @@ fn find_direct_identifier(node: &Node, source: &str) -> Option<String> {
         }
     }
     None
-}
-
-fn find_last_identifier(node: &Node, source: &str) -> Option<String> {
-    let mut last_id = None;
-    let mut cursor = node.walk();
-    if cursor.goto_first_child() {
-        loop {
-            let n = cursor.node();
-            if n.kind() == "identifier" || n.kind() == "simple_identifier" {
-                last_id = n.utf8_text(source.as_bytes()).ok().map(|s| s.to_string());
-            }
-            if cursor.goto_next_sibling() {
-                continue;
-            }
-            break;
-        }
-    }
-    last_id
 }
 
 /// Query symbols by name (for hover/goto definition)
@@ -593,13 +649,50 @@ endmodule
             .find(|s| matches!(s.kind, SymbolKind::Module));
         assert!(module.is_some(), "Module not found");
         let children = &module.unwrap().children;
-        assert!(
-            children
-                .iter()
-                .any(|c| matches!(c.kind, SymbolKind::Instance)),
-            "Instance not found in module children: {:?}",
-            children
+        let instances: Vec<_> = children
+            .iter()
+            .filter(|c| matches!(c.kind, SymbolKind::Instance))
+            .collect();
+        assert_eq!(instances.len(), 1, "Instance not found in module children: {:?}", children);
+        assert_eq!(instances[0].name, "u_sub");
+        assert_eq!(instances[0].detail.as_deref(), Some("sub_module"));
+    }
+
+    #[test]
+    fn test_parameterized_interface_instance_names() {
+        let source = r#"
+interface axis_if #(parameter int TDATA_W = 32) (
+    input logic aclk
+);
+endinterface
+module tb_axis_afifo;
+    localparam int DATA_WIDTH = 8;
+    axis_if #(.TDATA_W(DATA_WIDTH), .HAS_TLAST(1)) m ();
+    axis_if #(.TDATA_W(16)) s ();
+    axis_afifo #(.DATA_WIDTH(DATA_WIDTH)) u_axis_afifo (.m(m), .s(s));
+    sub_module u_a (), u_b ();
+endmodule
+"#;
+        let result = extract_symbols(source);
+        assert!(result.errors.is_empty(), "Parse errors: {:?}", result.errors);
+        let tb = result
+            .symbols
+            .iter()
+            .find(|symbol| symbol.name == "tb_axis_afifo")
+            .expect("tb module not found");
+        let instances: Vec<_> = tb
+            .children
+            .iter()
+            .filter(|child| matches!(child.kind, SymbolKind::Instance))
+            .collect();
+        assert_eq!(
+            instances.iter().map(|item| item.name.as_str()).collect::<Vec<_>>(),
+            vec!["m", "s", "u_axis_afifo", "u_a", "u_b"]
         );
+        assert_eq!(instances[0].detail.as_deref(), Some("axis_if"));
+        assert_eq!(instances[1].detail.as_deref(), Some("axis_if"));
+        assert_eq!(instances[2].detail.as_deref(), Some("axis_afifo"));
+        assert_eq!(instances[3].detail.as_deref(), Some("sub_module"));
     }
 
     #[test]
