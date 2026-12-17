@@ -168,7 +168,7 @@ async function run() {
 
     await vscode.workspace.getConfiguration('svtools').update('note.sourceLayout', true, vscode.ConfigurationTarget.Workspace);
     await vscode.workspace.fs.createDirectory(uri('src/interface'));
-    await write('src/interface/axis_if.sv', 'interface axis_if;\n    //: 接口使用说明\n    logic valid;\nendinterface\n');
+    await write('src/interface/axis_if.sv', '//: 接口使用说明\ninterface axis_if;\n    logic valid;\nendinterface\n');
     editor = await open('src/interface/axis_if.sv');
     document = editor.document;
     await choose(editor, '接口使用说明');
@@ -185,7 +185,24 @@ async function run() {
     await vscode.commands.executeCommand('svtools.note.editRich', structuredUri);
     assert.equal((await vscode.workspace.fs.readFile(structuredUri)).toString().includes('接口接线与仿真调用示例。'), true);
     await vscode.workspace.getConfiguration('svtools').update('note.sourceLayout', false, vscode.ConfigurationTarget.Workspace);
-    fixtures.push('source layout: readable ID, nested document, hover, history and rich editor');
+    const declaration = line(document, 'interface axis_if;');
+    const interfaceHover = (await vscode.commands.executeCommand('vscode.executeHoverProvider', document.uri,
+        declaration.translate(0, 'interface '.length))).flatMap(entry => entry.contents);
+    const interfaceAction = interfaceHover.find(item => item.isTrusted?.enabledCommands?.includes('svtools.note.openLinked'));
+    assert.ok(interfaceAction, 'interface hover should include the full-note action');
+    assert.match(interfaceAction.value, /\*\*设计笔记\*\*: 接口使用说明/);
+    assert.ok(interfaceAction.value.includes('接口接线与仿真调用示例。'));
+    const interfaceLink = vscode.Uri.parse(/\]\((command:[^)]+)\)/.exec(interfaceAction.value)[1]);
+    assert.equal(interfaceLink.path, 'svtools.note.openLinked');
+    let interfaceArgs;
+    try {
+        interfaceArgs = JSON.parse(decodeURIComponent(interfaceLink.query));
+    } catch {
+        interfaceArgs = JSON.parse(interfaceLink.query);
+    }
+    await vscode.commands.executeCommand(interfaceLink.path, ...interfaceArgs);
+    assert.equal(vscode.window.activeTextEditor.document.uri.toString(), structuredUri.toString());
+    fixtures.push('source layout: readable ID, nested document, hover, history and rich editor; interface hover summary and full-note link');
 
     const realProject = process.env.SVTOOLS_DESIGN_NOTE_FIXTURES;
     if (realProject) {

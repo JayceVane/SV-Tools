@@ -1,9 +1,15 @@
 'use strict';
 
+const fs = require('node:fs/promises');
+const path = require('node:path');
 const { createCompletionProvider } = require('./completion/provider');
 const { parseDocument } = require('./completion/syntax');
 const typeInfo = require('./type-info');
+const { noteSummary } = require('./note-summary');
+const noteFiles = require('../design/note-files');
 const { SOURCE_EXCLUDE_GLOB, isExcludedSourcePath } = require('../workspace/source-policy');
+
+const NOTE_OPEN_COMMAND = 'svtools.note.openLinked';
 
 /** @param {{vscode: object, loadNativeModule: () => object|null}} deps @returns {object} 大纲、定义、补全和Hover Provider。 */
 function createLanguageProviders({ vscode, loadNativeModule, sourceCatalog }) {
@@ -214,14 +220,60 @@ function createLanguageProviders({ vscode, loadNativeModule, sourceCatalog }) {
 
     // ── Hover ─────────────────────────────────────────────────────
 
-    function currentTypeHover(document, model, scope, wordRange) {
+    function sameFilePath(left, right) {
+        try {
+            const a = path.resolve(left), b = path.resolve(right);
+            return process.platform === 'win32' ? a.toLowerCase() === b.toLowerCase() : a === b;
+        } catch { return false; }
+    }
+
+    async function readDesignNote(root, id) {
+        const location = await noteFiles.resolveNotePath(root, id);
+        const notePath = path.join(root, location);
+        const open = (vscode.workspace.textDocuments || [])
+            .find(document => document.uri?.fsPath && sameFilePath(document.uri.fsPath, notePath));
+        if (open && typeof open.getText === 'function') return open.getText();
+        return fs.readFile(notePath, 'utf8');
+    }
+
+    /** 从类型声明的 marker/region 读取设计笔记标题与摘要；只返回摘要，不把整篇笔记塞进 hover。 */
+    async function resolveTypeNote(def) {
+        const attachment = typeInfo.declarationNote(def.text, def.model, def.scope);
+        if (!attachment?.id) return null;
+        let folder;
+        try {
+            if (typeof vscode.workspace.getWorkspaceFolder !== 'function') return null;
+            folder = vscode.workspace.getWorkspaceFolder(def.uri);
+        } catch { return null; }
+        if (!folder) return null;
+        const root = typeof folder.uri === 'string' ? folder.uri : folder.uri?.fsPath;
+        const folderUri = uriString(folder.uri);
+        if (!root || !folderUri) return null;
+        try {
+            const content = await readDesignNote(root, attachment.id);
+            const info = noteSummary(content, attachment.title);
+            const args = encodeURIComponent(JSON.stringify([folderUri, attachment.id]));
+            return {
+                id: attachment.id,
+                title: info.title || attachment.title || '设计笔记',
+                summary: info.summary,
+                href: 'command:' + NOTE_OPEN_COMMAND + '?' + args,
+            };
+        } catch {
+            return null; // 笔记缺失或不可读时退回普通结构卡片
+        }
+    }
+
+    async function currentTypeHover(document, model, scope, wordRange) {
         const text = document.getText();
         const line = lineAtOffset(document, text, scope.symbol?.start ?? scope.start) + 1;
+        const note = await resolveTypeNote({ uri: document.uri, text, model, scope });
         const md = new vscode.MarkdownString();
         md.appendMarkdown(typeInfo.typeHoverMarkdown({
             text, model, scope, line,
-            relativePath: relativePathOf(document.uri), href: uriString(document.uri),
+            relativePath: relativePathOf(document.uri), href: uriString(document.uri), note,
         }));
+        if (note?.href) md.isTrusted = { enabledCommands: [NOTE_OPEN_COMMAND] };
         return new vscode.Hover(md, wordRange);
     }
 
@@ -232,10 +284,12 @@ function createLanguageProviders({ vscode, loadNativeModule, sourceCatalog }) {
         const href = uriString(def.uri);
         const md = new vscode.MarkdownString();
         if (def.scope && def.model) {
+            const note = await resolveTypeNote(def);
             md.appendMarkdown(typeInfo.typeHoverMarkdown({
                 text: def.text, model: def.model, scope: def.scope, line: def.line + 1,
-                relativePath, href, reference,
+                relativePath, href, reference, note,
             }));
+            if (note?.href) md.isTrusted = { enabledCommands: [NOTE_OPEN_COMMAND] };
         } else {
             md.appendCodeblock(`${def.kind || 'module'} ${typeInfo.bareTypeName(typeName)}`, 'systemverilog');
             if (href) md.appendMarkdown(`Defined in [${relativePath}:${def.line + 1}](${href}#L${def.line + 1})`);
@@ -355,4 +409,4 @@ function createLanguageProviders({ vscode, loadNativeModule, sourceCatalog }) {
         } };
 }
 
-module.exports = { createLanguageProviders };
+module.exports = { createLanguageProviders, NOTE_OPEN_COMMAND };

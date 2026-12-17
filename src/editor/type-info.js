@@ -76,12 +76,53 @@ function trimCommentLine(line) {
         .trim();
 }
 
-/** 紧贴声明上方的文档注释或连续 // 注释。 */
+const NOTE_MARKER_LINE = /^\/\/[<:](?:\s|$)/u;
+
+function markerFree(value) {
+    return value.split(/\r?\n/u)
+        .filter(line => line.trim() && !NOTE_MARKER_LINE.test(line.trim()))
+        .join('');
+}
+
+/**
+ * 找出直接绑定到 module/interface 声明的设计笔记：
+ * 1. 声明前注释区中的最近 //: 或 //< 标记（其间不允许出现代码）；
+ * 2. 包裹声明的 //< ... //> 区域标记。
+ * 返回 { id, title, line, kind } 或 null。
+ */
+function declarationNote(text, model, scope) {
+    const declaration = scope?.start ?? scope?.symbol?.start;
+    if (!model || typeof declaration !== 'number') return null;
+    let anchors;
+    try { anchors = readAnchors(text, model.tokens); } catch { return null; }
+    const significant = model.significantTokens
+        || (model.tokens || []).filter(token => token.kind !== 'comment');
+    const markers = [...anchors.markers.values()]
+        .filter(marker => marker.id && marker.offset < declaration
+            && !(marker.kind === 'region' && typeof marker.endOffset === 'number' && marker.endOffset < declaration))
+        .sort((left, right) => right.offset - left.offset);
+    for (const marker of markers) {
+        if (!significant.some(token => token.start >= marker.offset && token.start < declaration)) {
+            return { id: marker.id, title: marker.title, line: marker.line,
+                kind: marker.kind === 'region' ? 'region' : 'marker' };
+        }
+    }
+    const regions = (anchors.regions || [])
+        .filter(region => region.id && region.offset <= declaration && region.endOffset >= declaration)
+        .sort((left, right) => (left.endOffset - left.offset) - (right.endOffset - right.offset));
+    if (regions.length) {
+        const region = regions[0];
+        return { id: region.id, title: region.title, line: region.line, kind: 'region' };
+    }
+    return null;
+}
+
+/** 紧贴声明上方的文档注释或连续 // 注释（跳过设计笔记标记行）。 */
 function adjacentDoc(text, model, scope) {
     const declaration = scope.start ?? scope.symbol?.start;
     let docs = [];
     try { docs = readAnchors(text, model.tokens).docs; } catch { docs = []; }
-    const direct = docs.filter(doc => doc.end <= declaration && text.slice(doc.end, declaration).trim() === '').at(-1);
+    const direct = docs.filter(doc => doc.end <= declaration && markerFree(text.slice(doc.end, declaration)) === '').at(-1);
     if (direct) return direct.body.trim() || undefined;
     const lines = text.slice(0, declaration).split(/\r?\n/u);
     lines.pop();
@@ -89,6 +130,8 @@ function adjacentDoc(text, model, scope) {
     for (let index = lines.length - 1; index >= 0; index--) {
         const line = lines[index].trim();
         if (!line) break;
+        if (line === '//>') break;
+        if (NOTE_MARKER_LINE.test(line)) continue;
         if (!line.startsWith('//')) break;
         comments.unshift(trimCommentLine(line));
     }
@@ -143,7 +186,7 @@ function formatCallable(symbol) {
     return '`' + symbol.name + '(' + args.map(arg => arg.name).join(', ') + ')`';
 }
 
-function typeHoverMarkdown({ text, model, scope, line, relativePath, href, reference }) {
+function typeHoverMarkdown({ text, model, scope, line, relativePath, href, reference, note }) {
     const sections = [];
     sections.push('```systemverilog\n' + scope.kind + ' ' + scope.name + '\n```');
     const description = definitionDoc(text, model, scope);
@@ -151,6 +194,12 @@ function typeHoverMarkdown({ text, model, scope, line, relativePath, href, refer
     if (reference?.kind === 'instance') sections.push('**Instance** `' + reference.name + '` in `' + (reference.scopeName || '?') + '`');
     if (reference?.kind === 'instance' && reference.config) sections.push('**Configuration**: `' + reference.config + '`');
     if (reference?.kind === 'port') sections.push('**Port** `' + reference.name + '` · `' + reference.type + (reference.modport ? '.' + reference.modport : '') + '` in `' + (reference.scopeName || '?') + '`');
+    if (note) {
+        const lines = ['**设计笔记**: ' + (note.title || '未命名笔记')];
+        if (note.summary) lines.push('', note.summary);
+        if (note.href) lines.push('', '[打开完整说明](' + note.href + ')');
+        sections.push(lines.join('\n'));
+    }
 
     const own = model.symbols.filter(symbol => symbol.scope === scope.id);
     const params = own.filter(symbol => symbol.kind === 'parameter');
@@ -175,4 +224,4 @@ function typeHoverMarkdown({ text, model, scope, line, relativePath, href, refer
 }
 
 module.exports = { TYPE_KINDS, bareTypeName, findTypeScope, instanceForWord, instanceAtOffset, referenceForWord,
-    adjacentDoc, headerSummary, definitionDoc, typeHoverMarkdown };
+    declarationNote, adjacentDoc, headerSummary, definitionDoc, typeHoverMarkdown };

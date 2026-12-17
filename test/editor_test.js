@@ -2,6 +2,7 @@
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
+const os = require('node:os');
 const vm = require('node:vm');
 const { test } = require('node:test');
 const { createFormatter } = require('../src/editor/formatting');
@@ -555,4 +556,137 @@ test('native 符号提取为参数化 interface/module 实例保留正确实例�
     assert.deepEqual(instances.map(item => [item.name, item.detail]), [
         ['m', 'axis_if'], ['s', 'axis_if'], ['u_axis_afifo', 'axis_afifo'],
     ]);
+});
+
+// ── 设计笔记摘要与「打开完整说明」接入 hover 卡片 ──────────────
+
+const NOTE_TITLE = 'axis_if —— AXI4-Stream 端点契约与轻量 BFM';
+const NOTE_ID = 'nt_axis_if_demo';
+const NOTE_SUMMARY = 'AXI4-Stream 信号束、方向（modport）与端点级协议检查（SVA）收敛在同一个 interface。';
+const NOTE_MARKDOWN = [
+    '# ' + NOTE_TITLE,
+    '',
+    '## 1. 模块定位',
+    '',
+    NOTE_SUMMARY,
+    '',
+    '## 2. 参数与边带门控',
+    '',
+    '| 参数 | 作用 |',
+    '|---|---|',
+    '| `TDATA_W` | 数据位宽 |',
+    '',
+    '## 5. BFM 用法',
+    '',
+    '完整说明的 BFM 段落不应出现在 hover 中。',
+    '',
+].join('\n');
+const NOTE_MARKER_LINE = '//: ' + NOTE_TITLE + ' [note:' + NOTE_ID + ']';
+const NOTE_IFACE = HOVER_IFACE.replace('interface axis_if #(', NOTE_MARKER_LINE + '\ninterface axis_if #(');
+
+test('设计笔记摘要取模块定位首段，并跳过代码块、表格和结构标记', () => {
+    const { noteSummary, MAX_SUMMARY } = require('../src/editor/note-summary');
+    const note = noteSummary(NOTE_MARKDOWN, 'fallback');
+    assert.equal(note.title, NOTE_TITLE);
+    assert.equal(note.summary, NOTE_SUMMARY);
+    assert.equal(noteSummary('## 用法\n\n直接段落。\n\n- 第一项\n- 第二项\n', '标题').summary, '直接段落。');
+    assert.equal(noteSummary('# 只有标题\n', 'fallback').title, '只有标题');
+    assert.equal(noteSummary('# 只有标题\n', 'fallback').summary, undefined);
+    assert.equal(noteSummary('## 列表\n\n- 第一条\n- 第二条\n', '标记标题').summary, '第一条 第二条');
+    const fenced = noteSummary('```systemverilog\n# 不是标题\n```\n\n第一段。', '标记标题');
+    assert.equal(fenced.title, '标记标题');
+    assert.equal(fenced.summary, '第一段。');
+    const long = noteSummary('# 长标题\n\n' + '甲'.repeat(MAX_SUMMARY + 20));
+    assert.ok(Array.from(long.summary).length <= MAX_SUMMARY + 1);
+    assert.ok(long.summary.endsWith('…'));
+});
+
+test('设计笔记只绑定到声明的 marker 或包裹声明的 region', () => {
+    const { parseDocument } = require('../src/editor/completion/syntax');
+    const typeInfo = require('../src/editor/type-info');
+    const inspectNote = (text, name = 'axis_if') => {
+        const model = parseDocument(text);
+        const scope = model.scopes.find(item => item.kind === 'interface' && item.name === name);
+        return { model, scope, note: typeInfo.declarationNote(text, model, scope) };
+    };
+    const direct = inspectNote(NOTE_IFACE);
+    assert.equal(direct.note.kind, 'marker');
+    assert.equal(direct.note.id, NOTE_ID);
+    assert.equal(direct.note.title, NOTE_TITLE);
+    assert.equal(typeInfo.definitionDoc(NOTE_IFACE, direct.model, direct.scope), 'AXI-Stream Interface');
+
+    const regionText = '//< ' + NOTE_TITLE + ' [note:' + NOTE_ID + ']\n' + HOVER_IFACE + '\n//>\n';
+    const region = inspectNote(regionText);
+    assert.equal(region.note.kind, 'region');
+    assert.equal(region.note.id, NOTE_ID);
+
+    const previous = inspectNote('//: 上一个接口 [note:nt_previous]\ninterface first; endinterface\ninterface axis_if; endinterface\n');
+    assert.equal(previous.note, null, '上一个声明的 marker 不应粘到下一个 interface');
+    const bodyMarker = inspectNote('interface axis_if;\n    //: 体内说明 [note:nt_body]\n    logic valid;\nendinterface\n');
+    assert.equal(bodyMarker.note, null, '接口体内的 marker 不应当作声明说明');
+    const dotted = inspectNote('//: 文档前标记 [note:nt_doc]\n/** 文档块说明 */\ninterface axis_if; endinterface\n');
+    assert.equal(dotted.note.id, 'nt_doc');
+    assert.equal(typeInfo.definitionDoc(dotted.model.text, dotted.model, dotted.scope), '文档块说明');
+    const marked = inspectNote('/** 文档块说明 */\n//: 文档后标记 [note:nt_after_doc]\ninterface axis_if; endinterface\n');
+    assert.equal(marked.note.id, 'nt_after_doc');
+    assert.equal(typeInfo.definitionDoc(marked.model.text, marked.model, marked.scope), '文档块说明');
+    const closed = inspectNote('//< 已关闭区域 [note:nt_closed]\n// 仅注释\n//>\ninterface axis_if; endinterface\n');
+    assert.equal(closed.note, null, '已结束的 region 不应粘到后面的 interface');
+});
+
+test('接口 hover 显示设计笔记摘要与受限信任的「打开完整说明」链接', async () => {
+    const { createLanguageProviders, NOTE_OPEN_COMMAND } = require('../src/editor/language');
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'svtools-note-hover-'));
+    try {
+        const noteDir = path.join(root, 'docs', 'design-notes');
+        fs.mkdirSync(noteDir, { recursive: true });
+        const notePath = path.join(noteDir, NOTE_ID + '.svnote.md');
+        fs.writeFileSync(notePath, NOTE_MARKDOWN, 'utf8');
+        const iface = hoverDocument('C:/ws/rtl/axis_if.sv', NOTE_IFACE);
+        const tb = hoverDocument('C:/ws/tb/tb_axis_afifo.sv', HOVER_TB);
+        const vscode = hoverHarness([iface, tb]);
+        const folderUri = 'file:///' + root.replace(/\\/g, '/');
+        vscode.workspace.getWorkspaceFolder = () => ({ uri: { fsPath: root, toString: () => folderUri } });
+        vscode.workspace.textDocuments = [];
+        const providers = createLanguageProviders({ vscode, loadNativeModule: () => null });
+        try {
+            for (const position of [wordPosition(tb, 2, 'axis_if'), wordPosition(tb, 2, 'm'), wordPosition(tb, 3, 'axis_if')]) {
+                const hover = await providers.provideHover(tb, position);
+                assert.ok(hover);
+                const card = hover.contents.value;
+                assert.match(card, /AXI-Stream Interface/);
+                assert.match(card, /\*\*设计笔记\*\*: axis_if —— AXI4-Stream 端点契约与轻量 BFM/);
+                assert.ok(card.includes(NOTE_SUMMARY));
+                assert.ok(!card.includes('完整说明的 BFM 段落'));
+                assert.deepEqual(hover.contents.isTrusted, { enabledCommands: [NOTE_OPEN_COMMAND] });
+                const link = /\[打开完整说明\]\((command:[^)]+)\)/.exec(card);
+                assert.ok(link, '应有「打开完整说明」链接');
+                const prefix = 'command:' + NOTE_OPEN_COMMAND + '?';
+                assert.ok(link[1].startsWith(prefix));
+                assert.deepEqual(JSON.parse(decodeURIComponent(link[1].slice(prefix.length))), [folderUri, NOTE_ID]);
+                assert.doesNotMatch(card, /\[note:nt_axis_if_demo\]/);
+            }
+            const declarationLine = NOTE_IFACE.split('\n').findIndex(text => text.startsWith('interface axis_if'));
+            const own = await providers.provideHover(iface, wordPosition(iface, declarationLine, 'axis_if'));
+            assert.ok(own);
+            assert.ok(own.contents.value.includes(NOTE_SUMMARY));
+
+            // 未保存的笔记缓冲区优先于磁盘正文。
+            vscode.workspace.textDocuments = [{
+                uri: { fsPath: notePath, toString: () => folderUri + '/docs/design-notes/' + NOTE_ID + '.svnote.md' },
+                getText: () => '# 更新的标题\n\n## 摘要\n\n来自未保存笔记的摘要。\n',
+            }];
+            const dirty = await providers.provideHover(tb, wordPosition(tb, 2, 'm'));
+            assert.match(dirty.contents.value, /\*\*设计笔记\*\*: 更新的标题/);
+            assert.match(dirty.contents.value, /来自未保存笔记的摘要。/);
+
+            // 活动笔记被删除或不可读时退回普通结构卡片。
+            fs.rmSync(notePath);
+            vscode.workspace.textDocuments = [];
+            const missing = await providers.provideHover(tb, wordPosition(tb, 2, 'm'));
+            assert.ok(missing);
+            assert.doesNotMatch(missing.contents.value, /设计笔记|svtools\.note\.openLinked/);
+            assert.equal(missing.contents.isTrusted, undefined);
+        } finally { providers.dispose(); }
+    } finally { fs.rmSync(root, { recursive: true, force: true }); }
 });

@@ -18,8 +18,9 @@ function documentKey(document) {
 function readAnchors(text, tokens) {
     const markers = new Map();
     const docs = [];
+    const regions = [];
     const openRegions = [];
-    if (!/\/\/[<:]\s|\/\*\*/u.test(text)) return { markers, docs };
+    if (!/\/\/[<:]\s|\/\*\*/u.test(text)) return { markers, docs, regions };
 
     let line = 0, lineStart = 0, newline = text.indexOf('\n');
     for (const part of tokens ?? tokenize(text)) {
@@ -38,7 +39,12 @@ function readAnchors(text, tokens) {
         const comment = part.value.trimEnd();
         if (comment === '//>') {
             const region = openRegions.pop();
-            if (region) markers.set(region.line, region);
+            if (region) {
+                region.endLine = line;
+                region.endOffset = part.end;
+                markers.set(region.line, region);
+                regions.push({ ...region });
+            }
             continue;
         }
         const match = MARKER.exec(comment);
@@ -50,12 +56,13 @@ function readAnchors(text, tokens) {
             start: part.start - lineStart,
             end: part.start - lineStart + comment.length,
             title: id ? match[2].slice(0, id.index).trimEnd() : match[2],
-            id: id?.[1]
+            id: id?.[1],
+            kind: match[1] === '<' ? 'region' : 'line'
         };
         if (match[1] === '<') openRegions.push(marker);
         else markers.set(line, marker);
     }
-    return { markers, docs };
+    return { markers, docs, regions };
 }
 
 function createDesignNotes(vscode) {
