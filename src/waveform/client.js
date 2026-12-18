@@ -21,6 +21,8 @@
     let valuesBusy = false, valuesWanted = null, valuesKey = '', edgeVersion = 0, menu = null, groupDialog = null;
     // 宿主在 metadata 就绪前后都可能送来同名布局；未初始化时先挂起，initialize 末尾统一消费。
     let pendingAutoLayout = null;
+    // 初始化/自动套用期间不回写布局记忆，避免默认视图或 0 命中布局覆盖旧记忆。
+    let layoutReady = false, layoutSyncTimer = null, layoutSyncPending = false;
     let timeNavigation;
     const gestures = window.createWaveRowGestures({ canvas, tracks, state, model: M, renderer,
         refreshRows, commitRows: rebuildRows, paint, onSelection: applySelection,
@@ -74,6 +76,17 @@
             cursorA: state.cursorA, cursorB: state.cursorB, formats: state.formats, groups: state.groups,
             bitKeys: [...state.bitKeys], collapsedGroups: state.collapsedGroups,
             heights: state.heights, columns: state.columns, highlights: state.highlights, fullName: state.fullName, snap: state.snap, memory: memory.snapshot() });
+        if (layoutReady && state.metadata) {
+            layoutSyncPending = true;
+            if (!layoutSyncTimer) layoutSyncTimer = setTimeout(flushLayoutSync, 200);
+        }
+    }
+    function flushLayoutSync() {
+        if (!layoutSyncPending) return;
+        if (layoutSyncTimer) { clearTimeout(layoutSyncTimer); layoutSyncTimer = null; }
+        if (!layoutReady || !state.metadata) return;
+        layoutSyncPending = false;
+        try { api.postMessage({ type: 'layout-sync', layout: S.capture(state) }); } catch { layoutSyncPending = true; /* 页面关闭过程中忽略 */ }
     }
     function setColumn(key, width) { if (width === undefined) delete state.columns[key]; else state.columns[key] = width; }
     function catalogGeometry() { return C.catalogGeometry(state.columns.catalog, window.innerWidth, $('layout').clientWidth); }
@@ -471,6 +484,7 @@
             subtitle, onClose: () => { menu = null; } });
     }
     function initialize(metadata) {
+        layoutReady = false;
         metadata = { ...metadata, vars: M.prepareSignals(metadata.vars) };
         state.metadata = metadata; state.signals = new Map(metadata.vars.map(signal => [M.signalKey(signal), signal])); state.secondsPerTick = metadata.secondsPerTick || null;
         $('circuitLink').disabled=false;
@@ -515,6 +529,7 @@
         const auto = pendingAutoLayout;
         pendingAutoLayout = null;
         if (auto) autoApplyLayout(auto);
+        layoutReady = true;
         if (!BOOT.metadata) api.postMessage({ type: 'initialized', signals: metadata.vars.length, rows: state.rows.length });
     }
     function applyLayout(layout) {
@@ -543,6 +558,11 @@
             if (message.error) promise.reject(new Error(message.error)); else promise.resolve(message.result); }
         else if (message.type === 'init') initialize(message.metadata);
         else if (message.type === 'layout-auto') { if (state.metadata) autoApplyLayout(message.layout); else pendingAutoLayout = message.layout; }
+        else if (message.type === 'layout-request') {
+            let layout = null;
+            try { layout = state.metadata ? S.capture(state) : null; } catch { /* 页面关闭过程中忽略 */ }
+            api.postMessage({ type: 'layout-response', requestId: message.requestId, layout });
+        }
         else if (message.type === 'roles' && state.metadata) {
             if (message.vars) { persist(); initialize({ ...state.metadata, vars: message.vars, sourceRoleNote: message.sourceRoleNote }); return; }
             const roles = new Map(message.roles.map(item => [item.path, item]));
@@ -612,7 +632,8 @@
     $('cancel').onclick = () => api.postMessage({ type: 'cancel' });
     canvas.oncontextmenu = event => { event.preventDefault(); columns.cancel(); gestures.cancel(); gestures.finishMotion(); showMenu(event, renderer.rowAt(event.offsetY)); };
     document.addEventListener('pointerdown', event => { if (menu && !menu.contains(event.target)) hideMenu(false); });
-    window.addEventListener('blur', () => { hideMenu(false); timeNavigation.cancel(); columns.cancel(); gestures.cancel(); });
+    window.addEventListener('blur', () => { hideMenu(false); timeNavigation.cancel(); columns.cancel(); gestures.cancel(); flushLayoutSync(); });
+    window.addEventListener('pagehide', flushLayoutSync);
     window.addEventListener('resize', () => { hideMenu(false); timeNavigation.cancel(); columns.cancel(); gestures.cancel(); gestures.finishMotion(); applyColumnLayout(); viewportChanged(); });
     tracks.addEventListener('wheel', event => {
         if (!state.metadata) return;

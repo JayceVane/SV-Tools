@@ -44,16 +44,20 @@ function createWaveformRegistry() {
     /**
      * 注册写入租约后关闭目标面板并等待worker退出；失败时撤销租约并阻止仿真启动。
      * @param {{paths?:string[],sourceFile?:string,directory:string,uncertain?:boolean}} options
+     * @param {{beforeClose?:(records:object[])=>Promise<void>}} [hooks] 关闭前等待布局抓取等准备；失败则不启动仿真。
      * @returns {Promise<{dispose:Function}>} 写入结束后由调用方释放，恢复波形打开入口。
      */
-    async function prepareForSimulation({ paths = [], sourceFile, directory, uncertain = false }) {
+    async function prepareForSimulation({ paths = [], sourceFile, directory, uncertain = false }, { beforeClose } = {}) {
         const targets = new Set(paths.map(fileKey));
         if (sourceFile) for (const [file, source] of sources) if (source === fileKey(sourceFile)) targets.add(file);
         const writer = { paths: targets, directory, uncertain };
         writers.add(writer);
         try {
             const records = new Set([...active.values(), ...closing]);
-            await Promise.all([...records].filter(record => targets.has(record.key) || uncertain && within(directory, record.file)).map(close));
+            const affected = [...records].filter(record => targets.has(record.key) || uncertain && within(directory, record.file));
+            // 仿真会关闭并覆盖旧波形；关闭前还有机会向页面抓取最新布局并落盘。
+            if (beforeClose && affected.length) await beforeClose(affected);
+            await Promise.all(affected.map(close));
             return { dispose() { writers.delete(writer); } };
         } catch (error) { writers.delete(writer); throw error; }
     }
