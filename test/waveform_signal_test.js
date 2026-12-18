@@ -413,3 +413,46 @@ test('单比特范围只显示一次，向量范围保持原样', () => {
     const vector = { name: 'data', range: '[7:0]', width: 8 };
     assert.equal(normalizeDisplayName(vector), vector);
 });
+
+function contextDiscoveryVscode(root) {
+    const folder = { uri: { fsPath: root } };
+    return { Uri: { file: fsPath => ({ fsPath }) }, RelativePattern: class {}, workspace: {
+        workspaceFolders: [folder], textDocuments: [], getWorkspaceFolder: () => folder,
+        async findFiles() { throw new Error('有源码目录服务时不应直接回退 findFiles'); },
+    } };
+}
+test('采集波形RTL上下文时，不含当前testbench的活动工程仍并入未超预算的工作区源码', async () => {
+    const root = path.join(os.tmpdir(), 'svtools-context-mock');
+    const project = { uris: [{ fsPath: path.join(root, 'decoy.sv') }], roots: [path.join(root, 'prj')], truncated: false, provenance: 'project' };
+    const workspace = { uris: [{ fsPath: path.join(root, 'decoy.sv') }, { fsPath: path.join(root, 'sim', 'tb_axis_afifo.sv') }, { fsPath: path.join(root, 'src', 'mem', 'afifo.sv') }], roots: [root], truncated: false, provenance: 'workspace' };
+    const calls = [], catalog = { async discover(options) { calls.push(options); return options.preferProject === false ? workspace : project; } };
+    const context = await collectSourceContext(contextDiscoveryVscode(root), path.join(root, '.svtools', 'vcd', 'tb_axis_afifo.vcd'), catalog);
+    assert.deepEqual(context.files, [path.join(root, 'decoy.sv'), path.join(root, 'sim', 'tb_axis_afifo.sv'), path.join(root, 'src', 'mem', 'afifo.sv')]);
+    assert.equal(calls.length, 2); assert.equal(calls[1].preferProject, false); assert.equal(calls[1].root, root);
+    assert.deepEqual(context.priorityFiles, [path.join(root, 'decoy.sv')]);
+    assert.ok(context.roots.includes(root)); assert.ok(context.roots.includes(path.join(root, 'prj')));
+    assert.equal(context.truncated, false);
+});
+test('工作区扫描超预算时保留工程文件集，不把上下文标记为截断', async () => {
+    const root = path.join(os.tmpdir(), 'svtools-context-mock');
+    const project = { uris: [{ fsPath: path.join(root, 'decoy.sv') }], roots: [root], truncated: false, provenance: 'project' };
+    const workspace = { uris: [{ fsPath: path.join(root, 'huge.sv') }], roots: [root], truncated: true, provenance: 'workspace' };
+    const catalog = { async discover(options) { return options.preferProject === false ? workspace : project; } };
+    const context = await collectSourceContext(contextDiscoveryVscode(root), path.join(root, 'trace.vcd'), catalog);
+    assert.deepEqual(context.files, [path.join(root, 'decoy.sv')]); assert.equal(context.truncated, false);
+});
+
+test('工程优先文件与工作区补充定义同名模块时，工程定义优先且补充模块仍可用', async t => {
+    const root = await fs.mkdtemp(path.join(os.tmpdir(), 'svtools-wave-priority-'));
+    t.after(async () => { await fs.rm(root, { recursive: true, force: true }); });
+    const primary = path.join(root, 'project.sv'), extra = path.join(root, 'workspace.sv');
+    await fs.writeFile(primary, 'module tb(input a, output b); wire n; endmodule\n');
+    await fs.writeFile(extra, 'module tb(output a, input b); wire n; endmodule module helper(input x, output y); endmodule\n');
+    const signal = (scopePath, name) => ({ scopePath, name, path: scopePath + '.' + name, id: name, type: 'wire', width: 1 });
+    const vars = [signal('tb', 'a'), signal('tb', 'b'), signal('tb', 'n'), signal('helper', 'x'), signal('helper', 'y')];
+    const prioritized = await readSignalRoles(vars, { roots: [root], files: [primary, extra], priorityFiles: [primary] });
+    assert.deepEqual(prioritized.vars.map(item => item.role), ['input', 'output', 'internal', 'input', 'output']);
+    assert.equal(prioritized.sourceRoleNote, 'RTL方向匹配 5/5；其余方向未知');
+    const ambiguous = await readSignalRoles(vars, { roots: [root], files: [primary, extra] });
+    assert.deepEqual(ambiguous.vars.slice(0, 3).map(item => item.role), ['unknown', 'unknown', 'unknown'], '没有工程优先标记时，同名模块定义保持歧义');
+});

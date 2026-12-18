@@ -198,9 +198,25 @@ async function collectOnce(vscode, filePath, sourceCatalog, sourceFile) {
     const folder = vscode.workspace.getWorkspaceFolder(vscode.Uri.file(filePath));
     const folders = folder ? [folder] : vscode.workspace.workspaceFolders || [];
     const files = new Set(), sourceRoots = new Set(folders.map(root => root.uri.fsPath)); let truncated = false, invalidated = false;
+    const priorityFiles = new Set();
     for (const root of folders) {
         const pattern = new vscode.RelativePattern(root, '**/*.{sv,v,svh,vh}');
-        const shared = sourceCatalog ? await sourceCatalog.discover({ root: root.uri.fsPath, file: sourceFile || filePath, limit: MAX_FILES }) : null;
+        let shared = sourceCatalog ? await sourceCatalog.discover({ root: root.uri.fsPath, file: sourceFile || filePath, limit: MAX_FILES }) : null;
+        // 波形可能来自独立的 ModelSim/Questa 流程，而活动工程（尤其旧 Vivado 工程）未必包含该 testbench 或 bind 检查器。
+        // 只扫描工程文件会让整棵 VCD 层级匹配不到 RTL，总线全部退化成逐位声明。工作区扫描未超预算时，
+        // 将工程文件与工作区 HDL 合并；超大工作区仍只采用工程文件集，保持原有预算边界。
+        if (sourceCatalog && shared?.provenance === 'project') {
+            for (const uri of shared.uris || []) priorityFiles.add(path.resolve(uri.fsPath));
+            const workspace = await sourceCatalog.discover({ root: root.uri.fsPath, file: sourceFile || filePath, limit: MAX_FILES, preferProject: false });
+            invalidated ||= !!workspace?.invalidated;
+            if (workspace && !workspace.truncated) {
+                const merged = new Map();
+                for (const uri of [...(shared.uris || []), ...(workspace.uris || [])]) if (!merged.has(uri.fsPath)) merged.set(uri.fsPath, uri);
+                const uris = [...merged.values()];
+                shared = { ...shared, uris: uris.slice(0, MAX_FILES), truncated: uris.length > MAX_FILES,
+                    roots: [...new Set([...(shared.roots || []), ...(workspace.roots || []), root.uri.fsPath])], provenance: 'project+workspace' };
+            }
+        }
         truncated ||= !!shared?.truncated;
         invalidated ||= !!shared?.invalidated;
         for (const directory of shared?.roots || []) sourceRoots.add(directory);
@@ -214,7 +230,7 @@ async function collectOnce(vscode, filePath, sourceCatalog, sourceFile) {
         const text = document.getText(), size = Buffer.byteLength(text);
         if (size <= MAX_FILE_BYTES && bytes + size <= MAX_BYTES) { documents.push({ file: document.uri.fsPath, text }); bytes += size; } else truncated = true;
     }
-    return { roots: [...sourceRoots], files: [...files], documents, truncated, ...(invalidated ? { invalidated: true } : {}) };
+    return { roots: [...sourceRoots], files: [...files], documents, truncated, ...(priorityFiles.size ? { priorityFiles: [...priorityFiles] } : {}), ...(invalidated ? { invalidated: true } : {}) };
 }
 const inside = (file, root) => { const relative = path.relative(root, file); return relative !== '..' && !relative.startsWith('..' + path.sep) && !path.isAbsolute(relative); };
 
@@ -225,7 +241,8 @@ async function readSignalRoles(vars, context) {
     if (context.truncated || context.files?.length > MAX_FILES) return { vars, sourceRoleNote: '方向未知：RTL候选或脏缓冲区超过扫描预算' };
     const roots = await Promise.all(context.roots.map(root => fs.realpath(root)));
     const overlays = new Map((context.documents || []).map(item => [path.resolve(item.file), item.text]));
-    const units = new Map(), bindings = [], warnings = []; let bytes = 0, skipped = 0;
+    const primaryUnits = new Map(), extraUnits = new Map(), bindings = [], warnings = []; let bytes = 0, skipped = 0;
+    const prioritized = new Set((context.priorityFiles || []).map(file => path.resolve(file)));
     for (const file of (context.files || []).slice(0, MAX_FILES)) {
         try {
             if (isExcludedSourcePath(file)) continue;
@@ -247,14 +264,19 @@ async function readSignalRoles(vars, context) {
             if (Buffer.byteLength(text) > MAX_FILE_BYTES || bytes > MAX_BYTES) { skipped++; break; }
             const model = parseDocument(text);
             bindings.push(...bindInstances({ file, model }));
+            const target = prioritized.has(path.resolve(file)) ? primaryUnits : extraUnits;
             for (const [name, entries] of createRoleIndex([{ file, model }], { applyBindings: false })) {
-                if (!units.has(name)) units.set(name, []);
-                units.get(name).push(...entries);
+                if (!target.has(name)) target.set(name, []);
+                target.get(name).push(...entries);
             }
         } catch (error) { skipped++; if (warnings.length < 4) warnings.push(path.basename(file) + ': ' + error.message); }
     }
     // 扫描不完整时不能排除漏读文件中的重复定义，统一保留未知。
     if (skipped) return { vars, sourceRoleNote: `方向未知：RTL扫描不完整（${skipped}个文件不可读取或超预算）${warnings.length ? ' · ' + warnings.join('；') : ''}` };
+    // 工程文件已定义的模块以工程为准（避免工作区里其它工程的同名模块造成歧义）；
+    // 工程没有的模块（当前 testbench、尚未加入工程的 RTL/bind 检查器）才采用工作区补充。
+    const units = new Map(primaryUnits);
+    for (const [name, entries] of extraUnits) if (!units.has(name)) units.set(name, entries);
     // 所有源码合并后再挂 bind 实例：目标模块和 bind 检查器通常不在同一文件。
     addBindInstances(units, bindings);
     const result = classifySignals(vars, units);
