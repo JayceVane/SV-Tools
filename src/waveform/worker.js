@@ -236,15 +236,6 @@ function nativeApi() {
     return createNativeLoader().load();
 }
 
-/** 让 roles 之后的总线恢复仍能拿到 id：Rust 的 id 是 VarRef 序号，与 JS 侧变量表一致写入。 */
-function withRustIds(vars, meta) {
-    const byPath = new Map(meta.vars.map(variable => [variable.path, variable]));
-    return vars.map(variable => {
-        const match = byPath.get(variable.path);
-        return match ? { ...variable, id: match.id } : variable;
-    });
-}
-
 async function open(filePath, sourceContext) {
     if (loading || backend) throw Object.assign(new Error('VCD worker 已在使用'), { code: 'VCD_BUSY' });
     loading = true;
@@ -323,7 +314,8 @@ async function open(filePath, sourceContext) {
             try { roles = await readSignalRoles(variables, sourceContext); }
             catch (error) { roles.sourceRoleNote = '方向匹配不可用：' + error.message; }
         }
-        const annotated = withRustIds(roles.vars || variables, meta);
+        // 方向标注保留原始 ID。同一路径可能有多个来源，不能再按路径回填。
+        const annotated = roles.vars || variables;
         const vars = restorePackedBuses(annotated, { compose: ids => composeId(api, ids) }).map(normalizeDisplayName);
         displayVariables = vars;
         indexedVariables = [...annotated, ...vars];

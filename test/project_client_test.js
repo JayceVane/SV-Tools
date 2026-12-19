@@ -109,6 +109,12 @@ test('快速核验自动定位冲突，未触发单独标识，切换推导模�
     assert.match(result.children[2].textContent, /预期 4，波形 3/);
     assert.match(result.children.at(-1).children[0].textContent, /55 ns · 时间戳终值/);
     assert.equal(sent.at(-1), first, '绑定采样不重复读取');
+    const locate = result.children.at(-1).children.at(-1).children[0].children.at(-1).children[0];
+    assert.match(locate.title, /q.*55 ns/);
+    locate.onclick();
+    assert.equal(sent.at(-1).type, 'open');
+    assert.equal(sent.at(-1).token, 'ref');
+    assert.equal(sent.at(-1).signal, 'q');
     assert.equal(get('steps').children[0].children[1].children[0].children[1].textContent, '摘要通过');
     assert.equal(get('steps').children[1].children[1].children[0].children[1].textContent, '未触发');
     get('previous').onclick();
@@ -310,4 +316,19 @@ test('进展页区分待验证、上次验证失败后的待复验与已核验�
     assert.match(cards[1].children[0].textContent,/failed · 验证失败 · 待复验/);
     assert.match(cards[2].children[0].textContent,/accepted · 待复验/);
     assert.doesNotMatch(cards[2].children[0].textContent,/已核验/);
+});
+
+test('冲突定位只接受当前采样的唯一信号，展开位时按总线实际位序跳转', () => {
+    const { reviewWaveFocus } = require('../src/design/review-view');
+    const sample = { at: '55 ns', signals: ['tb.d[0]', 'tb.enable'] };
+    const bus = { path: 'tb.d', width: 2, id: 'd', bitPaths: ['tb.d[0]', 'tb.d[1]'] };
+    const metadata = { endTime: 100, secondsPerTick: 1e-9, vars: [bus, { path: 'tb.enable', id: 'e', width: 1 }] };
+    const focus = reviewWaveFocus(sample, metadata, 'tb.d[0]');
+    assert.equal(focus.at, 55);
+    assert.deepEqual(focus.keys, [JSON.stringify(['$bit', 'tb.d', 1])]);
+    assert.deepEqual(reviewWaveFocus(sample, metadata).keys, [...focus.keys, 'tb.enable']);
+    assert.throws(() => reviewWaveFocus(sample, metadata, 'tb.d[1]'), /不在/);
+    assert.throws(() => reviewWaveFocus(sample, { ...metadata, vars: [] }, 'tb.enable'), /未找到/);
+    metadata.vars.push({ path: 'tb.enable', width: 1, id: 'other' });
+    assert.throws(() => reviewWaveFocus(sample, metadata, 'tb.enable'), /多个/);
 });

@@ -309,6 +309,7 @@ test('缺RTL、索引空洞和不同ID的重名逐位声明不擅自合并', () 
     assert.deepEqual(restorePackedBuses(vars,store),vars);
     const marked=vars.map(v=>({...v,packedBit:{name:'d',index:Number(v.id),bounds:{left:3,right:0}}}));
     assert.deepEqual(restorePackedBuses([marked[0],marked[2]],store),[marked[0],marked[2]]);
+    assert.deepEqual(restorePackedBuses(marked.slice(1), store), marked.slice(1), '不能将缺少边界位的轨道当成完整总线');
     assert.equal(restorePackedBuses([...marked,{...marked[0],id:'conflict'}],store).length,5);
 });
 
@@ -455,4 +456,17 @@ test('工程优先文件与工作区补充定义同名模块时，工程定义�
     assert.equal(prioritized.sourceRoleNote, 'RTL方向匹配 5/5；其余方向未知');
     const ambiguous = await readSignalRoles(vars, { roots: [root], files: [primary, extra] });
     assert.deepEqual(ambiguous.vars.slice(0, 3).map(item => item.role), ['unknown', 'unknown', 'unknown'], '没有工程优先标记时，同名模块定义保持歧义');
+});
+
+test('Worker 对重复作用域中不同 ID 的同名位保留独立声明', async t => {
+    const { root, file } = await sourceFixture(t), trace = path.join(root, 'duplicate.vcd');
+    await fs.writeFile(file, 'module tb; dut u(); endmodule\nmodule dut(input [1:0] d); endmodule');
+    const scope = id => '$scope module u $end $var wire 1 ' + id + ' d [1] $end $var wire 1 b d [0] $end $upscope $end';
+    await fs.writeFile(trace, ['$scope module tb $end', scope('a'), scope('c'), '$upscope $end',
+        '$enddefinitions $end', '#0 1a 0b 0c', '#5 1b'].join('\n'));
+    const session = new VcdSession(); t.after(() => session.dispose());
+    const metadata = await session.open(trace, { roots: [root], files: [file] });
+    assert.equal(metadata.vars.some(signal => signal.path === 'tb.u.d'), false);
+    const bits = metadata.vars.filter(signal => signal.path === 'tb.u.d[1]');
+    assert.equal(new Set(bits.map(signal => signal.id)).size, 2);
 });

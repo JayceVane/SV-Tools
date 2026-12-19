@@ -232,7 +232,7 @@
         if (restoreFocus) items[snapshot.rules.indexOf(rule)].focus();
         save();
     }
-    function sampleTable(sample) {
+    function sampleTable(sample, token) {
         if (!sample) return element('p', '正在读取波形采样…', 'muted');
         if (sample.error) return element('p', '波形采样不可用：' + sample.error, 'muted');
         const table = element('table');
@@ -268,6 +268,13 @@
                     missing: '无记录', invalid: '预期不符合位宽', unavailable: '不可比较' };
                 const verdict = element('td', check ? labels[check.status] : '—', 'sample-check');
                 if (check) verdict.dataset.status = check.status;
+                if (check?.status === 'mismatch') {
+                    const locate = button('不一致 ↗', () => vscode.postMessage({ type: 'open', token, signal, revision, interaction }));
+                    locate.title = `在波形中定位 ${signal} · ${sample.time}`;
+                    locate.setAttribute('aria-label', '不一致，' + locate.title);
+                    locate.className = 'locate-mismatch';
+                    verdict.replaceChildren(locate);
+                }
                 const expected = element('td', check?.expected.value ?? '—');
                 if (check) expected.title = expectedValue(check.expected);
                 row.append(expected, actual, verdict);
@@ -323,7 +330,7 @@
             buttons.forEach((node, index) => { node.dataset.reviewLink = obs.refs[index].token; });
             links.append(...buttons);
             section.append(links);
-            for (const ref of obs.refs.filter(ref => ref.hasSample)) section.append(sampleTable(samples.get(ref.token)));
+            for (const ref of obs.refs.filter(ref => ref.hasSample)) section.append(sampleTable(samples.get(ref.token), ref.token));
             return section;
         });
         $('observed').replaceChildren(...sections);

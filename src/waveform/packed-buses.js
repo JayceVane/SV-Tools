@@ -28,7 +28,7 @@ function restorePackedBuses(vars, store) {
         const leftKnown = Number.isSafeInteger(bounds.left), rightKnown = Number.isSafeInteger(bounds.right);
         let ascending;
         if (leftKnown && rightKnown) {
-            if (min < Math.min(bounds.left, bounds.right) || max > Math.max(bounds.left, bounds.right) || bounds.left === bounds.right) continue;
+            if (min !== Math.min(bounds.left, bounds.right) || max !== Math.max(bounds.left, bounds.right) || bounds.left === bounds.right) continue;
             ascending = bounds.left < bounds.right;
         } else if (leftKnown && (bounds.left === min || bounds.left === max)) ascending = bounds.left === min;
         else if (rightKnown && (bounds.right === min || bounds.right === max)) ascending = bounds.right === max;

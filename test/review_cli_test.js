@@ -302,3 +302,34 @@ test('真实 Icarus：simulate 清单可直接 review pin，改测试台后旧�
     assert.equal(stale.output.data.rules[0].checks[0].status, 'unavailable');
     assert.ok(stale.output.data.rules[0].issues.some(issue => issue.path === 'tb.sv'));
 });
+
+test('review check 仅用候选输入恢复逐位总线，保留重复 ID 冲突与过期判定', async t => {
+    const { write, cli, ok } = await workspace(t);
+    const rtl = 'module tb; dut u(); endmodule\nmodule dut(input [1:0] d); endmodule';
+    await write('sim.sv', rtl);
+    await write('other.sv', 'module dut(input [0:1] d); endmodule');
+    const scope = id => '$scope module u $end $var wire 1 ' + id + ' d [1] $end $var wire 1 b d [0] $end $upscope $end';
+    for (const duplicate of ['c', 'a']) {
+        const vcd = ['$timescale 1ns $end', '$scope module tb $end', scope('a'), scope(duplicate),
+            '$upscope $end', '$enddefinitions $end', '#0 1a 0b' + (duplicate === 'c' ? ' 0c' : ''), '#5 1b'].join('\n');
+        await write('trace.vcd', vcd);
+        await write('svtools.review.json', JSON.stringify({ schemaVersion: 1, title: 'bus',
+            files: [{ id: 'rtl', path: 'sim.sv', sha256: sha(rtl) }, { id: 'wave', path: 'trace.vcd', sha256: sha(vcd) }],
+            rules: [{ id: 'bus', title: 'bus', module: 'dut', contract: 'sample', mechanism: 'wire', stimulus: 'd', checker: 'value',
+                variants: ['a', 'b'].map(id => ({ id, label: id, inputs: ['rtl'] })),
+                events: [{ id: 'read', title: 'read', expected: 'data', flow: [{ label: 'data', detail: 'compare' }], refs: [],
+                    expectedValues: [{ id: 'n', label: 'data', encoding: 'unsigned', value: '2' }],
+                    observations: [{ variant: 'a', status: 'passed', text: 'summary', refs: [{ file: 'wave', label: 'sample',
+                        sample: { at: '0 ns', signals: ['tb.u.d'], expect: [{ signal: 'tb.u.d', id: 'n' }] } }] }] }] }],
+        }));
+        const row = (await ok('review', 'check')).rules[0].checks[0];
+        assert.equal(row.status, duplicate === 'a' ? 'passed' : 'inconclusive');
+        if (duplicate === 'a') assert.equal(row.samples[0].checks[0].actual, '2');
+    }
+    await write('other.sv', 'module other; endmodule');
+    const result = await ok('wave', 'values', '--file', 'trace.vcd', '--at', '0 ns', '--signals', 'tb.u.d,tb.u.d[1]');
+    assert.equal(result.values['tb.u.d'].bits, '10');
+    assert.equal(result.values['tb.u.d[1]'].bits, '1');
+    await write('sim.sv', rtl.replace('[1:0]', '[0:1]'));
+    assert.equal((await cli('review', 'check')).exitCode, 1);
+});

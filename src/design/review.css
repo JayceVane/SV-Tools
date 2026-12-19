@@ -107,6 +107,8 @@ th { font-weight: normal; width: 65%; }
 .sample-comparison th:last-child { width: 18%; }
 .sample-comparison thead th { font-weight: 600; }
 .sample-check[data-status="mismatch"] { color: var(--vscode-errorForeground); }
+.locate-mismatch { padding: 0; border: 0; color: inherit; background: transparent; text-decoration: underline; text-underline-offset: 3px; }
+.locate-mismatch:hover:not(:disabled) { background: transparent; color: var(--vscode-textLink-activeForeground); }
 .sample-check:is([data-status="unknown"], [data-status="invalid"], [data-status="missing"], [data-status="unavailable"]) {
     color: var(--vscode-editorWarning-foreground);
 }

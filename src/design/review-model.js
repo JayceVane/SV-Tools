@@ -168,7 +168,11 @@ function parseReview(input) {
                     note: frozenNote,
                 };
                 observations.set(token, observation);
-                for (const ref of refs) links.get(ref.token).observation = observation;
+                for (const ref of refs) {
+                    const link = links.get(ref.token);
+                    link.observation = observation;
+                    if (link.sample) link.inputs = variant.inputs;
+                }
                 return { token, variant: variant.id };
             });
             const flow = list(event.flow, ekey + '.flow', 8).map(item => ({
@@ -368,7 +372,10 @@ async function loadReviewSample(root, link, query = require('../agent/wave').val
     await verifyObservationLink(root, link);
     const file = await verifiedFile(root, link.file);
     const { at, signals, bindings } = link.sample;
-    const { data } = await query({ workspace: root, file, at, exactSignals: signals, asyncOpen: true }, link.file.sha256);
+    // 仅允许使用本候选已核对指纹的输入，避免历史波形借用当前工作区的同名模块。
+    const rtlFiles = (link.inputs || []).filter(input => /\.(sv|v|svh|vh)$/i.test(input.path))
+        .map(input => path.resolve(root, input.path));
+    const { data } = await query({ workspace: root, file, at, exactSignals: signals, rtlFiles, asyncOpen: true }, link.file.sha256);
     await verifiedFile(root, link.file);
     await verifyObservationLink(root, link);
     return { time: data.timeText, sampling: data.sampling, values: data.values, checks: compareReviewSample(data.values, bindings) };

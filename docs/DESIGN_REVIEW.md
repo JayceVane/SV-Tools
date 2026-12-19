@@ -27,6 +27,10 @@ svtools-agent review pin --workspace . --note nt_reset --run .svtools/agent/revi
 svtools-agent review check --workspace .
 ```
 
+在快速核验的采样表中点击「不一致 ↗」，可直接定位该信号和采样时刻。找不到信号或路径有歧义时，面板会提示原因。原有波形链接仍可打开该采样的全部信号。
+
+对于逐位导出的总线，`review check` 只从当前候选的 `inputs` 中读取已通过指纹核对的 RTL。请将测试台和总线声明所在文件列入输入。普通 `wave values` 查询使用当前工作区 RTL，两种查询都应指定完整层级路径。位序不明、位号有缺口或同名位的 ID 冲突时，工具保留逐位声明。
+
 `review validate` 只校验字段。`review list` 按规则返回清单中的 `reported` 计数，无需打开波形。`review check` 核对输入和产物身份，并实际读取 `sample.expect` 绑定的采样。退出码 1 表示有失效材料。即使退出码为 0，也要单独查看 `data.conflicts` 和 `data.rules[].checks[].status`。摘要通过但未绑定采样预期时，`status` 为 `reported_pass`，不等同于与采样一致的 `passed`；保持检查执行 0 次可以与预期计数一致，同时状态仍为 `not_triggered`。
 
 也可把 `simulate` 返回的 `data.runManifest.path` 直接传给 `review pin --run`。以下示例假定已有绑定源码的笔记 `nt_reset`。

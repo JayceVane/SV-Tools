@@ -6,6 +6,26 @@ const { MANIFEST, loadReview, verifiedFile, verifiedNote, verifyObservationLink,
 const history = require('./note-history-store');
 const { findDesignNote, pinFromEditor } = require('./review-pin');
 
+/** 从已核对的清单取时刻和信号。单项冲突只定位该信号，不把同名声明全部加到波形。 */
+function reviewWaveFocus(sample, metadata, signal) {
+    const model = require('../waveform/model');
+    const at = model.parseTime(sample.at, metadata.secondsPerTick);
+    if (at === null || at > metadata.endTime) throw new Error('采样点超出波形范围。');
+    if (signal !== undefined && !sample.signals.includes(signal)) throw new Error('信号不在当前采样中。');
+    const requested = new Set(signal === undefined ? sample.signals : [signal]);
+    const keys = [];
+    for (const variable of model.prepareSignals(metadata.vars)) {
+        const key = model.signalKey(variable);
+        if (requested.has(variable.path)) keys.push(key);
+        variable.bitPaths?.forEach((member, index) => {
+            if (requested.has(member)) keys.push(JSON.stringify(['$bit', key, variable.width - index - 1]));
+        });
+    }
+    if (signal !== undefined && keys.length > 1) throw new Error('存在多个同名信号，无法唯一定位。');
+    if (!keys.length) throw new Error('当前波形未找到采样信号。');
+    return { keys, at };
+}
+
 function reviewHtml(webview, vscode, extensionUri) {
     const resource = name => webview.asWebviewUri(vscode.Uri.joinPath(extensionUri, 'src', 'design', name));
     const nonce = randomBytes(24).toString('base64');
@@ -215,17 +235,7 @@ function activateReviewView(context, { vscode, projects, waveViewer, showArchite
                         if (version !== revision || disposed) return;
                         const metadata = binding.getMetadata();
                         if (!metadata) throw new Error('波形尚未加载。');
-                        const model = require('../waveform/model');
-                        const at = model.parseTime(link.sample.at, metadata.secondsPerTick);
-                        if (at === null || at > metadata.endTime) throw new Error('采样点超出波形范围。');
-                        const requested = new Set(link.sample.signals);
-                        const keys = model.prepareSignals(metadata.vars).flatMap(signal => {
-                            const key = model.signalKey(signal);
-                            if (requested.has(signal.path)) return [key];
-                            return (signal.bitPaths || []).flatMap((member, index) => requested.has(member)
-                                ? [JSON.stringify(['$bit', key, signal.width - index - 1])] : []);
-                        });
-                        await binding.revealSignals({ keys, at });
+                        await binding.revealSignals(reviewWaveFocus(link.sample, metadata, message.signal));
                     }
                 } else {
                     const doc = await vscode.workspace.openTextDocument(vscode.Uri.file(file));
@@ -283,4 +293,4 @@ function activateReviewView(context, { vscode, projects, waveViewer, showArchite
     return { open };
 }
 
-module.exports = { activateReviewView };
+module.exports = { activateReviewView, reviewWaveFocus };

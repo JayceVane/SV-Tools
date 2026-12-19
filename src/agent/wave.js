@@ -9,6 +9,8 @@ const { nativeApi, call, codeOf } = require('../waveform/rust-backend');
 const model = require('../waveform/model');
 const rowLayout = require('../waveform/row-layout');
 const { readSignalRoles } = require('../waveform/source-roles');
+const { normalizeVcdMetadata } = require('../waveform/vcd-normalize');
+const { restorePackedBuses } = require('../waveform/packed-buses');
 const { isExcludedSourcePath } = require('../workspace/source-policy');
 const { createWaveImage } = require('../waveform/node-export');
 const { createContainedDirectories, cleanupDirectories } = require('../design/scaffold-paths');
@@ -60,10 +62,10 @@ function displayPaths(meta) {
     for (const variable of meta.vars) if (!names.has(variable.id)) names.set(variable.id, variable);
     return names;
 }
-function requireSignals(trace, input) {
+function requireSignals(trace, input, vars = trace.meta.vars) {
     const names = String(input.signals || '').split(',').map(name => name.trim()).filter(Boolean);
     if (!names.length) fail('INVALID_ARGUMENT', '需要 --signals <信号1,信号2...>');
-    const ids = resolveIds(trace.meta.vars, names);
+    const ids = resolveIds(vars, names);
     if (!ids.length) fail('SIGNAL_NOT_FOUND', '未找到任何信号');
     return ids;
 }
@@ -158,15 +160,16 @@ function pathOf(trace, id) {
 
 /** @returns {Record<string, string|null>} id → 原始位串。 */
 function storeValues(trace, ids, time) {
-    const paths = ids.map(id => pathOf(trace, id));
+    // FST 可能只返回底层 ID 对应的首个路径，按 ID 还原所有请求的别名。
+    const canonical = displayPaths(trace.meta);
+    const paths = ids.map(id => {
+        const variable = canonical.get(id);
+        if (!variable) fail('SIGNAL_NOT_FOUND', '信号不存在：' + id);
+        return variable.path;
+    });
     const raw = call(() => nativeApi().waveValues(trace.handle, null, paths.join(','), String(time)));
-    const byPath = new Map(Object.entries(raw.values || {}));
     const out = {};
-    for (const id of ids) {
-        const path = pathOf(trace, id);
-        const entry = byPath.get(path);
-        out[id] = entry ? entry.bits ?? null : null;
-    }
+    ids.forEach((id, index) => { out[id] = raw.values[paths[index]]?.bits ?? null; });
     return out;
 }
 
@@ -250,21 +253,58 @@ function decodedValue(raw, variable) {
     return entry;
 }
 
+// 仅当请求了未直接导出的整条总线时解析 RTL。快速核验与普通查询不能共用源码上下文。
+async function valueVariables(trace, input) {
+    const { vars, scopes } = trace.meta;
+    const requested = new Set(input.exactSignals || String(input.signals || '').split(',').map(name => name.trim()));
+    for (const variable of vars) requested.delete(variable.path);
+    if (!requested.size) return vars;
+    const bits = vars.filter(variable => variable.width === 1 && /\[[+-]?\d+\]$/.test(variable.path)
+        && requested.has(variable.path.slice(0, variable.path.lastIndexOf('['))));
+    if (!bits.length) return vars;
+    const workspace = trace.options.workspace;
+    const context = input.exactSignals ? { roots: [workspace], files: input.rtlFiles || [] } : await collectRtl(workspace);
+    if (!context.files.length) return vars;
+    const normalized = normalizeVcdMetadata(scopes, bits);
+    const roles = await readSignalRoles(normalized.vars, context);
+    // 直接沿用归并时已验证并排序的成员 ID，不能再从路径反推。
+    const members = new Map();
+    const buses = restorePackedBuses(roles.vars, {
+        compose(ids) {
+            const id = JSON.stringify(ids);
+            members.set(id, ids);
+            return id;
+        },
+    }).filter(variable => variable.bitPaths && requested.has(variable.path))
+        .map(bus => ({ ...bus, memberIds: members.get(bus.id) }));
+    return vars.concat(buses);
+}
+
+function readValues(trace, variables, at) {
+    const ids = variables.map(variable => variable.memberIds || [variable.id]);
+    const found = storeValues(trace, [...new Set(ids.flat())], at);
+    return Object.fromEntries(variables.map((variable, index) => {
+        const parts = ids[index].map(id => found[id]);
+        const bits = parts.some(part => part == null) ? null : parts.join('');
+        return [variable.path, decodedValue(bits, variable)];
+    }));
+}
+
 async function values(trace, input) {
     if (input.at === undefined) fail('INVALID_ARGUMENT', 'wave values 需要 --at <ticks|时间>');
     const at = parseTick(trace, input.at, '--at');
     if (at > trace.meta.endTime) fail('INVALID_ARGUMENT', '--at 超出 VCD 记录范围', { at: tickString(at), endTime: tickString(trace.meta.endTime) });
     // 设计讲解依赖清单中的完整实例路径。信号丢失时不回退到同名或子串匹配。
-    const names = input.exactSignals ? null : displayPaths(trace.meta);
+    const vars = await valueVariables(trace, input);
+    const names = input.exactSignals ? null : displayPaths({ vars });
     const variables = input.exactSignals ? input.exactSignals.map(name => {
-        const matches = trace.meta.vars.filter(variable => variable.path === name);
+        const matches = vars.filter(variable => variable.path === name);
         const first = matches[0];
         if (!first || matches.some(variable => variable.id !== first.id || variable.width !== first.width))
             fail('SIGNAL_NOT_FOUND', '波形中没有唯一的完整信号路径：' + name);
         return first;
-    }) : requireSignals(trace, input).map(id => names.get(id));
-    const found = storeValues(trace, [...new Set(variables.map(variable => variable.id))], at);
-    const out = Object.fromEntries(variables.map(variable => [variable.path, decodedValue(found[variable.id], variable)]));
+    }) : requireSignals(trace, input, vars).map(id => names.get(id));
+    const out = readValues(trace, variables, at);
     return result('wave.values', {
         file: trace.file, at: tickString(at), timescale: trace.meta.timescale || null,
         timeText: model.formatTime(at, secondsPerTick(trace.meta.timescale)), sampling: 'timestamp_end',
