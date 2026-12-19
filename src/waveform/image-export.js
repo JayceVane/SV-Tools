@@ -33,14 +33,16 @@
         const measure=window.document.createElement('canvas').getContext('2d');
         const context=prefix=>S.createContext({prefix,measure:(text,font)=>{measure.font=font;return measure.measureText(text).width;}});
         const main=context('wave'),axis=context('ruler'),canvas=ctx=>({style:{},getContext:()=>ctx});
-        const colors=options.style==='document'?DOCUMENT_COLORS:renderer.getPalette();
-        const drawingState={...source,view:{start:layout.start,span:layout.end-layout.start},rows:layout.rows,columns:{names:layout.names},multi:new Set(),activeKey:null,
+        const colors=options.focus ? { ...DOCUMENT_COLORS, panel:'#f5f7fa', fg:'#15283b', dim:'#40566a',
+            bus:'#155970', accent:'#00786b', a:'#b93423', x:'#bd3321', z:'#7b46a6', grid:'#d8e1e8', border:'#c7d3de' }
+            : options.style==='document'?DOCUMENT_COLORS:renderer.getPalette();
+        const drawingState={...source,focusExport:!!options.focus,view:{start:layout.start,span:layout.end-layout.start},rows:layout.rows,columns:{names:layout.names},multi:new Set(),activeKey:null,
             series,seriesKey:'export',windowKey:'export',valuesA,valuesB,rowPresentation:null};
         const drawing=window.createWaveRenderer({canvas:canvas(main),ruler:canvas(axis),tracks:{clientWidth:layout.width,clientHeight:layout.height,scrollTop:0},state:drawingState,model:window.WaveModel,
-            paletteOverride:colors,exportGeometry:{width:layout.width,height:layout.height,names:layout.names,plot:layout.width-layout.names-12,gutter:12},pixelRatio:1,cursorLabelsBelow:true,monochrome:options.style==='document'});
+            paletteOverride:colors,exportGeometry:{width:layout.width,height:layout.height,names:layout.names,plot:layout.width-layout.names-12,gutter:12},pixelRatio:1,cursorLabelsBelow:true,monochrome:options.style==='document'&&!options.focus});
         drawing.draw();
         const M=window.WaveModel,range=`${M.formatTime(layout.start,source.secondsPerTick)} → ${M.formatTime(layout.end,source.secondsPerTick)}`;
-        const dense=[...series.values()].some(item=>item.dense.length),detail=`${range} · ${layout.rows.length} 行 · ${dense?'密集区域已标示，未伪造边沿':'按需时间窗'} · A/B读值精确`;
+        const dense=[...series.values()].some(item=>item.dense.length),detail=`${range} · ${layout.rows.length} 行${options.clipped?' · 已按记录边界裁切':''} · ${dense?'密集区域已标示，未伪造边沿':'按需时间窗'} · ${options.focus?'A 为时间戳终值，检查器采样以日志为准':'A/B读值精确'}`;
         const header=`<text x="12" y="22" font-family="sans-serif" font-size="16" fill="${S.escape(colors.fg)}">${S.escape(title)}</text><text x="12" y="41" font-family="sans-serif" font-size="12" fill="${S.escape(colors.dim)}">${S.escape(range)}</text>`;
         const footer=`<text x="12" y="${layout.fullHeight-10}" font-family="sans-serif" font-size="11" fill="${S.escape(colors.dim)}">${S.escape(detail)}</text>`;
         const body=header+`<g transform="translate(0 ${HEADER})">${axis.content()}</g><g transform="translate(0 ${HEADER+RULER})">${main.content()}</g>`+footer;

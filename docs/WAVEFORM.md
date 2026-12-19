@@ -221,6 +221,12 @@ flowchart LR
 此索引不替代工具的宏、include、generate、参数或IP详细化。
 
 
+## 局部波形证据
+
+`wave export --focus` 将事件时间与可见轨道一起固定。通过 `--layout` 传入当前保存的布局，必要时再用 `--signals` 缩小范围。生成的局部布局只含图中轨道，加载后恢复相同的窗口、游标、分组、进制与高亮。原始布局保留不变。
+
+详见[波形 CLI 的导出与复验](../skills/svtools-waveform/references/cli.md#导出命令)和[可运行的 M0 样例](../example/rtl-baseline/README.md)。普通双游标导出使用 `data.renderedWindow` 表示实际画出的 A/B 区间。
+
 ## beta.8 波形图片导出
 
 工具栏“导出图片”提供“文档黑白线稿”和“当前界面主题”，输出SVG或PNG；也可直接复制 2× PNG 到系统剪贴板。

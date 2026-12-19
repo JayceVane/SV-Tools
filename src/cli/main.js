@@ -83,6 +83,8 @@ const help=`SV Tools headless CLI (API 1)
   wave diff --file <a.vcd> --against <b.vcd> [--signals <a,b>] [--from <t>] [--to <t>] [--limit <n>]
   wave export --file <vcd> --signals <a,b> --out <dir> [--from <t>] [--to <t>] [--at <t>] [--at-b <t>]
               [--format svg|png|csv|layout] [--title <t>] [--force] (image/csv, or .svwave.json layout; layout 可省 --out)
+  wave export --file <vcd|fst> [--layout <view.svwave.json>] [--signals <full.paths>] --focus <time> --before <span> --after <span>
+              --out <dir> [--format svg|png] [--title <name>] [--verify]
   rtl instantiate|testbench --file <hdl> [--out <file>]
   circuit trace --file <hdl> --signal <name> [--direction drivers|loads] [--top <module>] [--depth <n>]
   task start lint [lint options]
@@ -99,9 +101,9 @@ Output:  JSON on stdout; --help and --version return text.
 Node.js >=22. The existing Rust formatter CLI remains available in bin/.
 `;
 function argumentsFor(argv) {
-    const strings=['workspace','config','project','fileset','file','top','iverilog','cygwin','vivado','standard','run','timeout','offset','end','limit','log-index','max-paths','jobs','name','dir','part','sim-top','target-fileset','depth','save','spec','format','out','title','style','detail','boundary-layout','baseline','against','clock','query','scope','role','bit','at','at-b','from','to','signal','signals','min-width','max-width','clock-edge','kind','max-values','plan','module','actor','revision','token','evidence','reason','direction','cwd'];
+    const strings=['layout','focus','before','after','workspace','config','project','fileset','file','top','iverilog','cygwin','vivado','standard','run','timeout','offset','end','limit','log-index','max-paths','jobs','name','dir','part','sim-top','target-fileset','depth','save','spec','format','out','title','style','detail','boundary-layout','baseline','against','clock','query','scope','role','bit','at','at-b','from','to','signal','signals','min-width','max-width','clock-edge','kind','max-values','plan','module','actor','revision','token','evidence','reason','direction','cwd'];
     const options=Object.fromEntries(strings.map(name=>[name,{type:'string'}]));
-    for(const name of ['help','version','json','write','check','fold-ports','force','bitstream']) options[name]={type:'boolean'};
+    for(const name of ['help','version','verify','json','write','check','fold-ports','force','bitstream']) options[name]={type:'boolean'};
     for(const name of ['note','note-layout','body','topic','expect','engine','browser']) options[name]={type:'string'};
     for(const name of ['severity','vlnv','target','language','anchor','testbench','check-line']) options[name]={type:'string'};
     options.artifact={type:'string',multiple:true};
@@ -138,6 +140,8 @@ async function run(argv) {
         if(input.version) return {text:require('../../package.json').version+' (headless API 1)\n',exitCode:0};
         const [command,action,id,...extra]=positionals; let output;
         if(extra.length) fail('INVALID_ARGUMENT','位置参数过多');
+        if((command!=='wave' || action!=='export') && ['focus','before','after','layout','verify'].some(key=>input[key]!==undefined))
+            fail('INVALID_ARGUMENT','局部波形参数仅适用于 wave export');
         if(command!=='format' && (input.write || input.check)) fail('INVALID_ARGUMENT','--write与--check仅用于format');
         const grouped=['project','task','design','wave','note','review','struct','rtl','circuit','simulate','elaborate'];
         operation=grouped.includes(command)?command+(action?'.'+action:''):command;

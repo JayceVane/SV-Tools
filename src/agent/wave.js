@@ -13,6 +13,7 @@ const { normalizeVcdMetadata } = require('../waveform/vcd-normalize');
 const { restorePackedBuses } = require('../waveform/packed-buses');
 const { isExcludedSourcePath } = require('../workspace/source-policy');
 const { createWaveImage } = require('../waveform/node-export');
+const { focusWindow, finishFocus } = require('./wave-focus');
 const { createContainedDirectories, cleanupDirectories } = require('../design/scaffold-paths');
 const { rasterizeSvg, DEFAULT_SCALE } = require('../graphics/rasterize');
 const layoutState = require('../waveform/layout-state');
@@ -607,41 +608,55 @@ async function exportImage(trace, input) {
     const format = input.imageFormat || 'svg';
     if (!['svg', 'png', 'csv', 'layout'].includes(format)) fail('INVALID_ARGUMENT', 'wave export 的 --format 只支持 svg|png|csv|layout：' + format);
     if (input.out === undefined && format !== 'layout') fail('INVALID_ARGUMENT', 'wave export 需要 --out <dir>');
-    const ids = requireSignals(trace, input);
+    const focus = await focusWindow(trace, input, parseTick);
+    const ids = focus ? focus.variables.map(v => v.id) : requireSignals(trace, input);
     const names = displayPaths(trace.meta);
-    const to = parseTick(trace, input.to ?? trace.meta.endTime, '--to');
-    const from = input.from === undefined ? 0 : parseTick(trace, input.from, '--from');
+    const to = focus?.to ?? parseTick(trace, input.to ?? trace.meta.endTime, '--to');
+    const from = focus?.from ?? (input.from === undefined ? 0 : parseTick(trace, input.from, '--from'));
     if (from >= to) fail('INVALID_ARGUMENT', '--from 必须早于 --to');
     if (format === 'csv') return exportCsv(trace, input, { ids, names, from, to });
     if (format === 'layout') return exportLayout(trace, input, { ids, names, from, to });
-    const cursorA = input.at !== undefined ? parseTick(trace, input.at, '--at') : from;
+    const cursorA = focus?.at ?? (input.at !== undefined ? parseTick(trace, input.at, '--at') : from);
     const cursorB = input.atB !== undefined ? parseTick(trace, input.atB, '--at-b') : null;
-    if (cursorA > to || cursorB !== null && cursorB > to) fail('INVALID_ARGUMENT', '游标时间超出导出窗口');
-    const prepared = model.prepareSignals(ids.map(id => names.get(id)));
+    if (to > trace.meta.endTime || cursorA < from || cursorA > to || cursorB !== null && (cursorB < from || cursorB > to))
+        fail('INVALID_ARGUMENT', '窗口超出波形范围或游标超出导出窗口');
+    const prepared = focus?.variables || model.prepareSignals(ids.map(id => names.get(id)));
     const keys = prepared.map(variable => model.signalKey(variable));
-    const rows = rowLayout.buildRows(keys, new Map(prepared.map(variable => [model.signalKey(variable), variable])), {}, {}, {});
-    const state = { rows, signals: new Map(prepared.map(variable => [model.signalKey(variable), variable])),
+    const signals = new Map(prepared.map(variable => [model.signalKey(variable), variable]));
+    const formats = focus?.formats || {}, groups = focus?.groups || {};
+    const rows = rowLayout.buildRows(keys, signals, formats, {}, groups);
+    const state = { rows, signals,
         metadata: trace.meta, view: { start: from, span: to - from }, cursorA, cursorB,
-        secondsPerTick: secondsPerTick(trace.meta.timescale), multi: new Set(), selected: [], formats: {},
-        groups: {}, heights: {}, highlights: {}, fullName: false, activeKey: null, rowPresentation: null };
+        secondsPerTick: secondsPerTick(trace.meta.timescale), multi: new Set(), selected: [], formats,
+        groups, heights: {}, highlights: focus?.highlights || {}, fullName: !!focus, activeKey: null, rowPresentation: null };
     // 导出器只用到 window/values 两个查询；直接转发到 Rust，不必假装成完整 store。
     const request = async (method, params) => {
         if (method === 'window') {
             const raw = call(() => nativeApi().waveWindow(trace.handle, null, params.ids, params.start, params.end, params.pixels));
-            return {
-                series: raw.series.map(series => ({
-                    id: series.id,
-                    changes: series.changes.map(change => ({ t: Number(change.t), value: change.bits })),
-                    dense: (series.dense || []).map(bucket => ({ start: Number(bucket.start), end: Number(bucket.end), count: bucket.count })),
-                })),
-            };
+            const series = raw.series.map(item => ({
+                id: item.id,
+                changes: item.changes.map(change => ({ t: Number(change.t), value: change.bits })),
+                dense: (item.dense || []).map(bucket => ({ start: Number(bucket.start), end: Number(bucket.end), count: bucket.count })),
+            }));
+            if (focus) {
+                focus.pixels = params.pixels;
+                for (const item of series) focus.series.set(item.id, item);
+            }
+            return { series };
         }
         if (method === 'values') return { values: storeValues(trace, params.ids, params.time) };
         fail('INVALID_ARGUMENT', '导出不支持的查询：' + method);
     };
     const options = { range: cursorB !== null && cursorA !== cursorB ? 'ab' : 'view', signals: 'all' };
-    const title = input.title || path.basename(trace.file);
+    let title = input.title || path.basename(trace.file);
+    if (focus) {
+        focus.layout.secondsPerTick = state.secondsPerTick;
+        options.focus = true;
+        options.clipped = focus.clipped.length > 0;
+        title += '  |  A = ' + model.formatTime(cursorA, state.secondsPerTick) + '  |  timestamp end';
+    }
     const image = await createWaveImage({ state, options, request, title });
+    if (focus) return finishFocus(trace, input, focus, image, await waveformEvidence(trace), storeValues(trace, ids, cursorA));
     const base = (input.title ? input.title.replace(/[\\/:*?"<>|]/g, '_') : path.basename(trace.file).replace(/\.vcd$/i, '')) || 'waveform';
     const outputDirectory = path.resolve(trace.options.workspace, input.out);
     const artifacts = [];
@@ -670,6 +685,8 @@ async function exportImage(trace, input) {
     return result('wave.export', {
         file: trace.file, from: tickString(from), to: tickString(to), timescale: trace.meta.timescale || null,
         out: outputDirectory, format, width: image.width, height: image.height,
+        renderedWindow: options.range === 'ab' ? { from: tickString(Math.min(cursorA, cursorB)), to: tickString(Math.max(cursorA, cursorB)) }
+            : { from: tickString(from), to: tickString(to) },
         signals: prepared.map(variable => variable.path), cursor: { a: tickString(cursorA), ...(cursorB !== null ? { b: tickString(cursorB) } : {}) },
         stats: trace.stats
     }, null, [], artifacts);

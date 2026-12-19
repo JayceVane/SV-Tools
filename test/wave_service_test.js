@@ -154,6 +154,7 @@ test('wave export：无宿主 SVG/PNG 波形图与目录边界防护', async t =
     assert.equal(exported.status, 'success');
     assert.equal(exported.data.format, 'svg');
     assert.equal(exported.data.cursor.b, '10', 'A/B 游标同时导出');
+    assert.deepEqual(exported.data.renderedWindow, { from: '10', to: '30' });
     const svg = await fsp.readFile(exported.data.out + path.sep + 'demo.svg', 'utf8');
     assert.match(svg, /<svg[^>]*width="1100"/);
     for (const name of ['tb.clk', 'tb.q[7:0]', 'tb.d[7:0]']) assert.ok(svg.includes(name), '图中含信号 ' + name);
@@ -340,4 +341,84 @@ $scope module tb $end $var wire 1 ! q $end $upscope $end $enddefinitions $end
     assert.deepEqual(rise.data.events, [{ t: '200', from: '0', to: '1' }], 't=100 的Δ脉冲不构成沿');
     const meta = (await run(['wave', 'signals', '--workspace', directory, '--file', 'delta.vcd', '--query', 'q'])).output;
     assert.equal(meta.data.signals[0].changes, 3, 'changeCount 按折叠后的可见变化计');
+});
+
+test('局部波形证据绑定焦点、真实窗口、原始位串及源图指纹，验证只读', async t => {
+    const directory = await workspace(t, 'trace.vcd', VCD_A);
+    const args = ['wave', 'export', '--workspace', directory, '--file', 'trace.vcd', '--signals', 'tb.clk,tb.q',
+        '--focus', '20ns', '--before', '8ns', '--after', '30ns', '--out', 'shots', '--format', 'png'];
+    const exported = await run(args);
+    assert.equal(exported.exitCode, 0, JSON.stringify(exported.output));
+    const { data, artifacts } = exported.output;
+    assert.deepEqual([data.from, data.cursor.a, data.to], ['12', '20', '40']);
+    const file = artifacts.find(item => item.kind === 'receipt').path;
+    const receipt = JSON.parse(await fsp.readFile(file, 'utf8'));
+    const hash = require('../src/agent/context').hash;
+    assert.equal(receipt.source.waveformSha256, hash(VCD_A));
+    assert.deepEqual(receipt.window.clipped, ['right']);
+    assert.equal(receipt.window.sampling, 'timestamp_end');
+    assert.match(receipt.rows[1].bits, /x/i);
+    assert.ok(receipt.warnings.includes('unknown'));
+    assert.equal(receipt.images.length, 2);
+    for (const image of receipt.images) assert.equal(image.sha256, hash(await fsp.readFile(path.join(directory, 'shots', image.file))));
+    const verify = () => run([...receipt.argv, '--workspace', directory, '--verify']);
+    assert.equal((await verify()).exitCode, 0);
+    assert.equal((await run(args)).output.diagnostics[0].code, 'FILE_EXISTS');
+    const png = artifacts.find(item => item.path.endsWith('.png')).path;
+    const original = await fsp.readFile(png);
+    await fsp.writeFile(png, 'changed');
+    assert.equal((await verify()).output.diagnostics[0].code, 'EVIDENCE_CHANGED');
+    assert.equal(await fsp.readFile(png, 'utf8'), 'changed');
+    await fsp.writeFile(png, original);
+    await fsp.appendFile(path.join(directory, 'trace.vcd'), '\n');
+    assert.equal((await verify()).output.diagnostics[0].code, 'EVIDENCE_CHANGED');
+});
+
+test('焦点导出拒绝模糊路径与相互冲突的参数，密集变化显式降级', async t => {
+    const directory = await workspace(t, 'trace.vcd', VCD_A + '#100000 1!\n');
+    const args = ['wave', 'export', '--workspace', directory, '--file', 'trace.vcd', '--out', 'shots',
+        '--before', '20ns', '--after', '99980ns'];
+    for (const extra of [['--signals','clk','--focus','20ns'], ['--signals','tb.clk','--focus','100001'],
+        ['--signals','tb.clk','--focus','20ns','--at-b','2'], ['--signals','tb.clk','--focus','20ns','--format','csv'],
+        ['--signals','tb.clk']]) assert.notEqual((await run([...args,...extra])).exitCode, 0);
+    const { output } = await run([...args,'--signals','tb.clk','--focus','20ns']);
+    assert.ok(output.data.focus.warnings.includes('dense'));
+    assert.ok(output.data.focus.rows[0].denseBuckets > 0);
+});
+
+test('焦点只绘制布局指定的可见行并绑定实际顺序、高亮、分组、位切片和进制', async t => {
+    const directory = await workspace(t, 'trace.vcd', VCD_A);
+    const file = path.join(directory, 'review.svwave.json');
+    const layout = { kind: 'svtools-wave-layout', version: 1, collapsedGroups: ['internal'], tracks: [
+        { signal: { path: 'tb.d', range: '[7:0]', width: 8 }, group: 'internal' },
+        { signal: { path: 'tb.debug', width: 1 }, visible: false },
+        { signal: { path: 'tb.q', range: '[7:0]', width: 8, bitOffset: 1 }, highlight: 'sky', group: 'Hold', format: 'bin' },
+        { signal: { path: 'tb.clk', width: 1 }, format: 'bin' },
+    ] };
+    await fsp.writeFile(file, JSON.stringify(layout, null, 2));
+    const args = ['wave','export','--workspace',directory,'--file','trace.vcd','--layout','review.svwave.json',
+        '--out','views','--focus','10ns','--before','5ns','--after','15ns'];
+    const { output } = await run(args);
+    assert.equal(output.status, 'success', JSON.stringify(output.diagnostics));
+    const { focus } = output.data;
+    assert.deepEqual(focus.rows.map(row => row.path), ['tb.q[1]','tb.clk']);
+    assert.equal(focus.rows[0].bits, '0');
+    const restored = JSON.parse(await fsp.readFile(path.join(directory, 'views', focus.layout.file), 'utf8'));
+    assert.deepEqual(restored.tracks, focus.layout.tracks);
+    assert.deepEqual(restored.view, { start: 5, span: 20 });
+    assert.equal(restored.cursorA, 10);
+    assert.equal(focus.layoutSource.sha256, require('../src/agent/context').hash(await fsp.readFile(file)));
+    const svg = await fsp.readFile(path.join(directory, 'views', focus.images[0].file), 'utf8');
+    assert.match(svg, /Hold · 1b · Bin/);
+    assert.match(svg, /#1684d6/);
+    assert.doesNotMatch(svg, /tb\.debug|tb\.d\[|A \/ B/);
+    const subset = await run([...args,'--signals','tb.clk','--title','one']);
+    assert.deepEqual(subset.output.data.signals, ['tb.clk']);
+    assert.notEqual((await run([...args,'--signals','tb.d','--title','hidden'])).exitCode, 0);
+    layout.tracks.reverse();
+    await fsp.writeFile(file, JSON.stringify(layout));
+    assert.equal((await run([...args,'--verify'])).output.diagnostics[0].code, 'EVIDENCE_CHANGED');
+    layout.tracks = Array(9).fill(layout.tracks[0]);
+    await fsp.writeFile(file, JSON.stringify(layout));
+    assert.match((await run(args)).output.diagnostics[0].message, /拆图/);
 });
