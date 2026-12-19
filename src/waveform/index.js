@@ -59,7 +59,7 @@ function activateWaveViewer(context, deps) {
             if (!layoutSession) return;
             for (const record of records) {
                 try {
-                    const layout = await record.binding.captureLayout?.();
+                    const layout = await record.binding.captureLayout?.(undefined, { forStorage: true });
                     if (layout) await layoutSession.set(record.file, layout);
                 } catch (error) { deps?.channel?.appendLine('[VCD] 自动保存布局失败：' + error.message); }
             }

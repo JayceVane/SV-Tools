@@ -185,3 +185,27 @@ test('客户端响应宿主布局抓取请求，未加载元数据时返回空�
     assert.equal(response.requestId, 10); assert.equal(response.layout.kind, 'svtools-wave-layout');
     assert.equal(response.layout.tracks.length, 3);
 });
+
+test('自动恢复不回写残缺视图，仿真保存保留未匹配轨道，主动清空后不再恢复', async () => {
+    const missing = { signal: { path: 'tb.missing', range: '', width: 1 }, group: 'keep', highlight: 'rose' };
+    for (const tracks of [[missing, ...LAYOUT2.tracks], [missing], []]) {
+        const h = clientHarness(null); await h.flush();
+        const receive = data => h.windowListeners.message({ data });
+        receive({ type: 'layout-auto', layout: { ...LAYOUT2, tracks } });
+        h.windowListeners.blur({});
+        assert.ok(!h.messages.some(message => message.type === 'layout-sync'));
+        receive({ type: 'layout-request', requestId: 17, forStorage: true });
+        const stored = h.messages.findLast(message => message.type === 'layout-response').layout;
+        assert.deepEqual(stored.tracks, tracks);
+        if (!tracks.length) assert.equal(h.state.selected.length, 0);
+        if (tracks.length === 2) {
+            h.node('snap').onclick(); h.windowListeners.blur({});
+            const changed = h.messages.findLast(message => message.type === 'layout-sync').layout;
+            assert.equal(changed.snap, false);
+            assert.deepEqual(changed.tracks[0], missing);
+            assert.equal(changed.tracks[1].signal.path, 'tb.a');
+        }
+        h.node('clearSignals').onclick(); h.windowListeners.blur({});
+        assert.deepEqual(h.messages.findLast(message => message.type === 'layout-sync').layout.tracks, []);
+    }
+});

@@ -9,7 +9,7 @@ const QUERY_METHODS = new Set(['window', 'values', 'edge']);
 /**
  * 单面板数据服务：加载进度、按需查询、取消和关闭共用同一 worker 生命周期。
  * @param {{filePath:string,panel:object,channel?:object,createSession?:(options:object)=>object,getSourceContext?:()=>Promise<object>,layoutSession?:object}} options
- * @returns {{dispose:()=>Promise<void>,loaded:Promise<void>,captureLayout:(timeoutMs?:number)=>Promise<object|null>}} 可独立验证，不依赖 vscode 全局。
+ * @returns {{dispose:()=>Promise<void>,loaded:Promise<void>,captureLayout:(timeoutMs?:number,options?:{forStorage?:boolean})=>Promise<object|null>}} 可独立验证，不依赖 vscode 全局。
  */
 function bindWaveformPanel({ filePath, panel, channel, createSession = options => new VcdSession(options), getSourceContext, onSourceChange, layoutFiles, layoutSession, imageFiles, onCircuit, onCursors }) {
     let resolveInitialized, closing;
@@ -30,13 +30,13 @@ function bindWaveformPanel({ filePath, panel, channel, createSession = options =
         try { await layoutSession.set(filePath, layout); } catch (error) { log('自动保存布局失败：' + error.message); }
     }
     /** 向页面请求当前布局；仿真关闭面板前用它抓取尚未触发自动同步的改动。响应缺失时返回 null，不阻塞仿真。 */
-    function captureLayout(timeoutMs = 750) {
+    function captureLayout(timeoutMs = 750, { forStorage = false } = {}) {
         if (disposed || cancelled || !ready || !metadata) return Promise.resolve(null);
         const requestId = ++layoutRequestId;
         return new Promise(resolve => {
             const timer = setTimeout(() => { layoutRequests.delete(requestId); resolve(null); }, Math.max(1, Number(timeoutMs) || 750));
             layoutRequests.set(requestId, layout => { clearTimeout(timer); layoutRequests.delete(requestId); resolve(layout || null); });
-            send({ type: 'layout-request', requestId });
+            send({ type: 'layout-request', requestId, forStorage });
         });
     }
     /** 同名布局只送一次；ready 与加载完成先后不定，ready 之前的消息会被 send 丢弃。 */

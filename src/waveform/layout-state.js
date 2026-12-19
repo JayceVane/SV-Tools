@@ -43,7 +43,7 @@
         return layout;
     }
     /** @param {object} input @param {Map<string,object>} signals 当前声明；按需添加派生位。@param {object} metadata @returns {object} 可应用状态与缺失信号清单。 */
-    function restore(input, signals, metadata) {
+    function restore(input, signals, metadata, unresolved = []) {
         const layout = validate(input), declarations = new Map();
         for (const signal of signals.values()) if (!signal.parentKey) {
             const key = identity(signal); if (!declarations.has(key)) declarations.set(key, []); declarations.get(key).push(signal);
@@ -52,15 +52,23 @@
             heights: Object.create(null), highlights: Object.create(null), missing: [], collapsedGroups: layout.collapsedGroups || [],
             columns: C.restoreColumns(layout.columns), fullName: !!layout.fullName, snap: layout.snap !== false };
         const seen = new Set();
-        for (const track of layout.tracks) {
+        for (const [index, track] of layout.tracks.entries()) {
             const ref = track.signal, candidates = declarations.get(identity(ref));
-            if (candidates?.length !== 1) { state.missing.push(ref.path + (ref.range || '') + (ref.bitOffset === undefined ? '' : ' bit@' + ref.bitOffset)); continue; }
+            if (candidates?.length !== 1) {
+                unresolved.push({ index, track });
+                state.missing.push(ref.path + (ref.range || '') + (ref.bitOffset === undefined ? '' : ' bit@' + ref.bitOffset));
+                continue;
+            }
             let signal = candidates[0];
             if (ref.bitOffset !== undefined || ref.sliceOffset !== undefined) {
                 const key = JSON.stringify(ref.bitOffset !== undefined ? ['$bit', M.signalKey(signal), ref.bitOffset]
                     : ['$slice', M.signalKey(signal), ref.sliceOffset, ref.sliceWidth]);
                 D.restoreBits([key], signals, D.MAX_TRACKS); signal = signals.get(key);
-                if (!signal || state.bitKeys.size >= D.MAX_TRACKS) { state.missing.push(ref.path + ' bit@' + ref.bitOffset); continue; }
+                if (!signal || state.bitKeys.size >= D.MAX_TRACKS) {
+                    unresolved.push({ index, track });
+                    state.missing.push(ref.path + ' bit@' + (ref.bitOffset ?? ref.sliceOffset));
+                    continue;
+                }
                 state.bitKeys.add(key);
             }
             const key = M.signalKey(signal); if (seen.has(key)) continue; seen.add(key);

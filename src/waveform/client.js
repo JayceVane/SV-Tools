@@ -23,6 +23,7 @@
     let pendingAutoLayout = null;
     // 初始化/自动套用期间不回写布局记忆，避免默认视图或 0 命中布局覆盖旧记忆。
     let layoutReady = false, layoutSyncTimer = null, layoutSyncPending = false;
+    let originalLayout = null, layoutEdited = false, unresolved = [];
     let timeNavigation;
     const gestures = window.createWaveRowGestures({ canvas, tracks, state, model: M, renderer,
         refreshRows, commitRows: rebuildRows, paint, onSelection: applySelection,
@@ -77,16 +78,24 @@
             bitKeys: [...state.bitKeys], collapsedGroups: state.collapsedGroups,
             heights: state.heights, columns: state.columns, highlights: state.highlights, fullName: state.fullName, snap: state.snap, memory: memory.snapshot() });
         if (layoutReady && state.metadata) {
+            layoutEdited = true;
             layoutSyncPending = true;
             if (!layoutSyncTimer) layoutSyncTimer = setTimeout(flushLayoutSync, 200);
         }
+    }
+    // 查询视图只返回当前可见的布局。自动记忆还需保留本轮未导出的轨道及其位置。
+    function storageLayout() {
+        if (!layoutEdited || (unresolved.length && unresolved.length === originalLayout?.tracks.length)) return originalLayout;
+        const layout = S.capture(state);
+        for (const { index, track } of unresolved) layout.tracks.splice(index, 0, track);
+        return layout;
     }
     function flushLayoutSync() {
         if (!layoutSyncPending) return;
         if (layoutSyncTimer) { clearTimeout(layoutSyncTimer); layoutSyncTimer = null; }
         if (!layoutReady || !state.metadata) return;
         layoutSyncPending = false;
-        try { api.postMessage({ type: 'layout-sync', layout: S.capture(state) }); } catch { layoutSyncPending = true; /* 页面关闭过程中忽略 */ }
+        try { api.postMessage({ type: 'layout-sync', layout: storageLayout() }); } catch { layoutSyncPending = true; /* 页面关闭过程中忽略 */ }
     }
     function setColumn(key, width) { if (width === undefined) delete state.columns[key]; else state.columns[key] = width; }
     function catalogGeometry() { return C.catalogGeometry(state.columns.catalog, window.innerWidth, $('layout').clientWidth); }
@@ -552,24 +561,27 @@
         layoutReady = true;
         if (!BOOT.metadata) api.postMessage({ type: 'initialized', signals: metadata.vars.length, rows: state.rows.length });
     }
-    function applyLayout(layout) {
+    function applyLayout(layout, automatic = false) {
         const signals = new Map([...state.signals].filter(([, signal]) => !signal.parentKey));
-        const restored = S.restore(layout, signals, state.metadata), missing = restored.missing; delete restored.missing;
+        const pendingTracks = [];
+        const restored = S.restore(layout, signals, state.metadata, pendingTracks), missing = restored.missing; delete restored.missing;
+        originalLayout = layout;
+        unresolved = pendingTracks;
+        // 全部缺失时保留默认视图，空布局则表示用户主动清空。
+        if (automatic && unresolved.length && unresolved.length === layout.tracks.length) return;
         Object.assign(state, restored, { signals }); edgeVersion++; state.multi.clear(); state.activeKey = state.selected[0] || null;
         state.selectionAnchor = state.activeKey; state.seriesKey = ''; state.windowKey = ''; valuesKey = '';
         $('snap').classList.toggle('active', state.snap); $('fullName').classList.toggle('active', state.fullName);
-        rebuildRows();
+        const ready = layoutReady;
+        if (automatic) layoutReady = false;
+        try { rebuildRows(); } finally { layoutReady = ready; }
         const detail = missing.length ? `；${missing.length} 条未匹配：${missing.slice(0, 8).join('、')}${missing.length > 8 ? '…' : ''}` : '';
         status(`已加载布局：${state.selected.length} 条信号${detail}`);
         $('layoutReport').hidden = !missing.length; $('layoutReport').textContent = `布局：${missing.length} 条未匹配 ·`;
         $('layoutReport').title = missing.join('\n');
     }
-    // 自动加载同名布局：先在一次性映射上探测匹配数，0 命中视为同名巧合，静默保留默认视图。
     function autoApplyLayout(layout) {
-        if (!Array.isArray(layout?.tracks) || !layout.tracks.length) return;
-        const probe = new Map([...state.signals].filter(([, signal]) => !signal.parentKey));
-        if (layout.tracks.length - S.restore(layout, probe, state.metadata).missing.length <= 0) return;
-        applyLayout(layout);
+        if (!layoutEdited && Array.isArray(layout?.tracks)) applyLayout(layout, true);
     }
     window.addEventListener('message', event => {
         const message = event.data;
@@ -580,11 +592,11 @@
         else if (message.type === 'layout-auto') { if (state.metadata) autoApplyLayout(message.layout); else pendingAutoLayout = message.layout; }
         else if (message.type === 'layout-request') {
             let layout = null;
-            try { layout = state.metadata ? S.capture(state) : null; } catch { /* 页面关闭过程中忽略 */ }
+            try { layout = state.metadata ? (message.forStorage ? storageLayout() : S.capture(state)) : null; } catch { /* 页面关闭过程中忽略 */ }
             api.postMessage({ type: 'layout-response', requestId: message.requestId, layout });
         }
         else if (message.type === 'roles' && state.metadata) {
-            if (message.vars) { persist(); initialize({ ...state.metadata, vars: message.vars, sourceRoleNote: message.sourceRoleNote }); return; }
+            if (message.vars) { layoutReady = false; persist(); initialize({ ...state.metadata, vars: message.vars, sourceRoleNote: message.sourceRoleNote }); return; }
             const roles = new Map(message.roles.map(item => [item.path, item]));
             const apply = signal => {
                 const parent = signal.parentKey ? state.signals.get(signal.parentKey) : signal;
@@ -609,7 +621,7 @@
     $('scope').onchange = $('constants').onchange = filterCatalog;
     catalog.onscroll = renderCatalog; tracks.onscroll = () => gestures.rowActive ? paint() : viewportChanged();
     $('addFiltered').onclick = () => addSignals(filtered.map(M.signalKey));
-    $('clearSignals').onclick = () => { edgeVersion++; hideMenu(false); state.selected = []; state.activeKey = null; state.selectionAnchor = null; state.multi.clear(); pruneBits(); rebuildRows(); };
+    $('clearSignals').onclick = () => { unresolved = []; $('layoutReport').hidden = true; edgeVersion++; hideMenu(false); state.selected = []; state.activeKey = null; state.selectionAnchor = null; state.multi.clear(); pruneBits(); rebuildRows(); };
     $('fit').onclick = () => state.metadata && setView({ start: 0, span: state.metadata.endTime });
     const zoom = factor => state.metadata && setView(M.zoomView(state.view, factor, .5, state.metadata.endTime));
     $('zoomIn').onclick = () => zoom(.5); $('zoomOut').onclick = () => zoom(2);
