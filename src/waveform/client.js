@@ -125,6 +125,7 @@
     function rebuildRows() {
         refreshRows();
         updateSelectionCount();
+        renderGroupStrip();
         viewportChanged(); renderCatalog(); persist();
     }
     function visibleIds() { return [...new Set(L.visibleRows(state.rows, tracks.scrollTop, tracks.clientHeight).filter(row => !row.groupSummary).map(row => row.signal.id))].slice(0, 256).sort(); }
@@ -353,8 +354,27 @@
         state.selectionAnchor = state.activeKey; rebuildRows(); status('已收起总线；子位格式、颜色及分组将在再次展开时恢复');
     }
     function toggleGroup(name) {
-        const collapsed = new Set(state.collapsedGroups); if (collapsed.has(name)) collapsed.delete(name); else collapsed.add(name);
+        const collapsed = new Set(state.collapsedGroups), folding = !collapsed.has(name);
+        if (folding) collapsed.add(name); else collapsed.delete(name);
         state.collapsedGroups = [...collapsed]; rebuildRows();
+        status(`${folding ? '已折叠' : '已展开'}分组：${name}`);
+    }
+    function renderGroupStrip() {
+        const strip = $('groupStrip');
+        const names = [...new Set(state.selected.map(path => state.groups[path]).filter(Boolean))];
+        strip.hidden = !names.length;
+        if (!names.length) { strip.replaceChildren(); return; }
+        const label = document.createElement('span'); label.className = 'subtle'; label.textContent = '分组';
+        const chips = names.map(name => {
+            const collapsed = state.collapsedGroups.includes(name), count = state.selected.filter(path => state.groups[path] === name).length;
+            const chip = document.createElement('button'); chip.type = 'button'; chip.className = 'groupChip';
+            chip.setAttribute('aria-expanded', String(!collapsed));
+            chip.title = `${collapsed ? '展开' : '折叠'}分组：${name}（${count} 条信号）`;
+            chip.textContent = `${collapsed ? '▸' : '▾'} ${name} · ${count}`;
+            chip.onclick = () => toggleGroup(name);
+            return chip;
+        });
+        strip.replaceChildren(label, ...chips);
     }
     function toggleBus(key) {
         if (children(key).length) { collapseBus([key]); return; }
