@@ -18,10 +18,15 @@ function findTypeScope(model, name) {
     return model.scopes.find(scope => TYPE_KINDS.has(scope.kind) && scope.name === bare) || null;
 }
 
-function instanceForWord(model, word) {
-    if (!model || !word || !Array.isArray(model.instances)) return null;
-    return model.instances.find(instance => instance.name === word || instance.type === word
-        || bareTypeName(instance.type) === word) || null;
+function instanceForWord(model, word, offset) {
+    if (!model || !word || typeof offset !== 'number') return null;
+    for (let scope = model.scopeAt(offset); scope; scope = model.scopes[scope.parent]) {
+        const local = scope.symbols.filter(symbol => symbol.name === word);
+        if (!local.length) continue;
+        if (local.length !== 1 || local[0].kind !== 'instance') return null;
+        return model.instances.find(instance => instance.scope === scope.id && instance.name === word) || null;
+    }
+    return null;
 }
 
 /** 按光标所在声明位置定位实例，避免同名类型在多个例化中总指向第一个。 */
@@ -33,15 +38,14 @@ function instanceAtOffset(model, offset) {
     }
     for (const symbol of model.symbols || []) {
         if (symbol.kind !== 'instance' || offset < symbol.start || offset >= symbol.end) continue;
-        return model.instances.find(instance => instance.name === symbol.name && instance.scope === symbol.scope)
-            || model.instances.find(instance => instance.name === symbol.name) || null;
+        return model.instances.find(instance => instance.name === symbol.name && instance.scope === symbol.scope) || null;
     }
     return null;
 }
 
 /** 把当前词解析为 interface/module 的引用：例化或 interface 类型端口。 */
 function referenceForWord(model, word, offset) {
-    const instance = instanceAtOffset(model, offset) || instanceForWord(model, word);
+    const instance = instanceAtOffset(model, offset) || instanceForWord(model, word, offset);
     if (instance) {
         const scope = model.scopes[instance.scope];
         let config;
@@ -63,7 +67,9 @@ function referenceForWord(model, word, offset) {
     }
     const portType = model.symbols.find(symbol => symbol.kind === 'port'
         && typeof symbol.type === 'string' && symbol.type.includes('.')
-        && bareTypeName(symbol.type.split('.')[0]) === word);
+        && bareTypeName(symbol.type.split('.')[0]) === word
+        && symbol.scope === model.scopeAt(offset).id && offset < symbol.start
+        && /^\s*\.\s*\w+\s*$/u.test(model.text.slice(offset + word.length, symbol.start)));
     if (portType) return { kind: 'type', type: word };
     return null;
 }

@@ -7,7 +7,6 @@ const { parseDocument } = require('./completion/syntax');
 const typeInfo = require('./type-info');
 const { noteSummary } = require('./note-summary');
 const noteFiles = require('../design/note-files');
-const { SOURCE_EXCLUDE_GLOB, isExcludedSourcePath } = require('../workspace/source-policy');
 
 const NOTE_OPEN_COMMAND = 'svtools.note.openLinked';
 
@@ -87,12 +86,6 @@ function createLanguageProviders({ vscode, loadNativeModule, sourceCatalog }) {
 
     // ── Go to Definition / 类型定义查找 ───────────────────────────
 
-    const definitionCache = new Map();
-    const cacheListeners = [];
-    if (sourceCatalog?.onDidChange) cacheListeners.push(sourceCatalog.onDidChange(() => definitionCache.clear()));
-    if (typeof vscode.workspace?.onDidChangeTextDocument === 'function')
-        cacheListeners.push(vscode.workspace.onDidChangeTextDocument(() => definitionCache.clear()));
-
     function relativePathOf(uri) {
         try { return vscode.workspace.asRelativePath(uri); } catch { return String(uri ?? ''); }
     }
@@ -105,7 +98,7 @@ function createLanguageProviders({ vscode, loadNativeModule, sourceCatalog }) {
     }
 
     function lineAtOffset(document, text, offset) {
-        if (typeof document.positionAt === 'function') {
+        if (typeof document?.positionAt === 'function') {
             try { return document.positionAt(offset).line; } catch { /* fall through */ }
         }
         return text.slice(0, offset).split(/\r?\n/).length - 1;
@@ -125,42 +118,27 @@ function createLanguageProviders({ vscode, loadNativeModule, sourceCatalog }) {
         return start + position.character;
     }
 
-    /**
-     * 查找工作区中的 module / interface 定义（含参数化接口）。
-     * 返回 { uri, line, text, model, scope, kind } 或 null。
-     */
-    async function findTypeDefinition(typeName) {
+    // 与补全共享当前工程、未保存文档和解析预算，不能按文件枚举顺序选择定义。
+    async function typeDefinitions(typeName, document) {
         const name = typeInfo.bareTypeName(typeName);
-        if (!name) return null;
-        if (definitionCache.has(name)) return definitionCache.get(name);
-        const files = await vscode.workspace.findFiles('**/*.{v,sv,vh,svh}', SOURCE_EXCLUDE_GLOB);
-        const escaped = name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-        const hint = new RegExp('\\b(?:module|interface)\\s+' + escaped + '\\b');
-        for (const uri of files) {
-            if (isExcludedSourcePath(uri.fsPath)) continue;
-            try {
-                const doc = await vscode.workspace.openTextDocument(uri);
-                const text = doc.getText();
-                if (!hint.test(text)) continue;
-                const model = parseDocument(text);
-                const scope = typeInfo.findTypeScope(model, name);
-                let offset, kind = scope?.kind;
-                if (scope) offset = scope.symbol?.start ?? scope.start;
-                else {
-                    // parseDocument 对极端输入不完整时保留原正则兜底。
-                    const fallback = new RegExp('^\\s*(module|interface)\\s+' + escaped + '\\b', 'mu').exec(text);
-                    if (!fallback) continue;
-                    offset = fallback.index + fallback[0].indexOf(name);
-                    kind = fallback[1];
-                }
-                const definition = { uri, line: lineAtOffset(doc, text, offset), text, model, scope, kind };
-                definitionCache.set(name, definition);
-                return definition;
-            } catch (e) {
-                // 跳过不可读文件
+        const { records, incomplete } = await completion.index.snapshot(document);
+        const matches = [];
+        for (const record of records) {
+            const { uri, model } = record;
+            for (const scope of model.scopes) {
+                if (scope.name !== name || !typeInfo.TYPE_KINDS.has(scope.kind)) continue;
+                const line = lineAtOffset(record.document, model.text, scope.symbol?.start ?? scope.start);
+                matches.push({ uri, line, text: model.text, model, scope, kind: scope.kind });
             }
         }
-        return null;
+        return { matches, incomplete };
+    }
+
+    async function definitionLocations(typeName, document) {
+        const { matches, incomplete } = await typeDefinitions(typeName, document);
+        if (!matches.length || (incomplete && matches.length === 1)) return null;
+        const locations = matches.map(def => new vscode.Location(def.uri, new vscode.Position(def.line, 0)));
+        return locations.length === 1 ? locations[0] : locations;
     }
 
     /**
@@ -193,10 +171,7 @@ function createLanguageProviders({ vscode, loadNativeModule, sourceCatalog }) {
         try { model = parseDocument(documentText); } catch { /* 交给下面的文本兜底 */ }
         if (model) {
             const reference = typeInfo.referenceForWord(model, word, offset);
-            if (reference) {
-                const result = await findTypeDefinition(reference.type);
-                if (result) return new vscode.Location(result.uri, new vscode.Position(result.line, 0));
-            }
+            if (reference) return definitionLocations(reference.type, document);
         }
 
         // 原有文本启发式：支持“module_type u_inst (”和“module_type #(...) u_inst”。
@@ -209,9 +184,7 @@ function createLanguageProviders({ vscode, loadNativeModule, sourceCatalog }) {
             if (beforeWord !== '' && !beforeWord.endsWith(';') && !beforeWord.endsWith(')')) return null;
         }
 
-        const result = await findTypeDefinition(word);
-        if (result) return new vscode.Location(result.uri, new vscode.Position(result.line, 0));
-        return null;
+        return definitionLocations(word, document);
     }
 
     // 补全由独立语义索引和规范目录驱动，不依赖原生模块可用性。
@@ -277,24 +250,23 @@ function createLanguageProviders({ vscode, loadNativeModule, sourceCatalog }) {
         return new vscode.Hover(md, wordRange);
     }
 
-    async function buildTypeHover(typeName, wordRange, reference) {
-        const def = await findTypeDefinition(typeName);
-        if (!def) return null;
+    async function buildTypeHover(document, typeName, wordRange, reference) {
+        const { matches, incomplete } = await typeDefinitions(typeName, document);
+        if (!matches.length) return null;
+        if (matches.length > 1 || incomplete) {
+            const reason = matches.length > 1 ? '存在多个定义，请通过“转到定义”选择' : '源码索引不完整，无法确认唯一定义';
+            return new vscode.Hover(new vscode.MarkdownString(`\`${typeName}\` · ${reason}`), wordRange);
+        }
+        const [def] = matches;
         const relativePath = relativePathOf(def.uri);
         const href = uriString(def.uri);
         const md = new vscode.MarkdownString();
-        if (def.scope && def.model) {
-            const note = await resolveTypeNote(def);
-            md.appendMarkdown(typeInfo.typeHoverMarkdown({
-                text: def.text, model: def.model, scope: def.scope, line: def.line + 1,
-                relativePath, href, reference, note,
-            }));
-            if (note?.href) md.isTrusted = { enabledCommands: [NOTE_OPEN_COMMAND] };
-        } else {
-            md.appendCodeblock(`${def.kind || 'module'} ${typeInfo.bareTypeName(typeName)}`, 'systemverilog');
-            if (href) md.appendMarkdown(`Defined in [${relativePath}:${def.line + 1}](${href}#L${def.line + 1})`);
-            else md.appendMarkdown(`Line ${def.line + 1}`);
-        }
+        const note = await resolveTypeNote(def);
+        md.appendMarkdown(typeInfo.typeHoverMarkdown({
+            text: def.text, model: def.model, scope: def.scope, line: def.line + 1,
+            relativePath, href, reference, note,
+        }));
+        if (note?.href) md.isTrusted = { enabledCommands: [NOTE_OPEN_COMMAND] };
         return new vscode.Hover(md, wordRange);
     }
 
@@ -317,7 +289,7 @@ function createLanguageProviders({ vscode, loadNativeModule, sourceCatalog }) {
         if (model) {
             const reference = typeInfo.referenceForWord(model, word, offset);
             if (reference) {
-                const hover = await buildTypeHover(reference.type, wordRange, reference);
+                const hover = await buildTypeHover(document, reference.type, wordRange, reference);
                 if (hover) return hover;
                 const md = new vscode.MarkdownString();
                 md.appendCodeblock(`${reference.type} ${reference.name}`, 'systemverilog');
@@ -327,7 +299,7 @@ function createLanguageProviders({ vscode, loadNativeModule, sourceCatalog }) {
                 return new vscode.Hover(md, wordRange);
             }
             const declared = typeInfo.findTypeScope(model, word);
-            if (declared) return currentTypeHover(document, model, declared, wordRange);
+            if (declared && declared.symbol?.start === offset) return currentTypeHover(document, model, declared, wordRange);
         }
 
         // 2. 文本兜底：当前文件解析失败时仍按“类型名后跟 #(...)/(”识别。
@@ -336,7 +308,7 @@ function createLanguageProviders({ vscode, loadNativeModule, sourceCatalog }) {
         const looksLikeModuleType = afterWord.startsWith('#') || afterWord.startsWith('(')
             || /^[A-Za-z_]\w*\s*[#(]/.test(afterWord);
         if (looksLikeModuleType) {
-            const hover = await buildTypeHover(word, wordRange);
+            const hover = await buildTypeHover(document, word, wordRange);
             if (hover) return hover;
         }
 
@@ -402,9 +374,6 @@ function createLanguageProviders({ vscode, loadNativeModule, sourceCatalog }) {
 
     return { provideDocumentSymbols, provideDefinition, provideCompletionItems, provideHover,
         dispose: () => {
-            for (const listener of cacheListeners) {
-                try { listener?.dispose?.(); } catch { /* ignore */ }
-            }
             completion.dispose();
         } };
 }

@@ -311,10 +311,13 @@ test('跨文件定义检索排除电路临时文件，避免打开快照触发�
         Location: class { constructor(uri, position) { Object.assign(this, { uri, position }); } },
         workspace: { getConfiguration: () => ({ get: (_key, fallback) => fallback }),
             findFiles: async (pattern, exclude) => { searches.push({ pattern, exclude }); return [generated, source]; },
-            openTextDocument: async uri => { opened.push(uri); return { getText: () => 'module target; endmodule', positionAt: () => ({ line: 0 }) }; } } };
+            fs: { stat: async () => ({ size: 24 }), readFile: async uri => {
+                opened.push(uri); return Buffer.from('module target; endmodule');
+            } } } };
     const providers = createLanguageProviders({ vscode, loadNativeModule: () => null });
     try {
-        const query = { getWordRangeAtPosition: () => ({ start: { character: 0 }, end: { character: 6 } }),
+        const query = { uri: uri('C:/hdl/top.sv'), version: 1,
+            getWordRangeAtPosition: () => ({ start: { character: 0 }, end: { character: 6 } }),
             getText: () => 'target', lineAt: () => ({ text: 'target u_target();' }) };
         const result = await providers.provideDefinition(query, { line: 0, character: 2 });
         assert.equal(result.uri, source); assert.deepEqual(opened, [source]);
@@ -380,7 +383,7 @@ function hoverDocument(filePath, text) {
     for (const line of lines) { starts.push(offset); offset += line.length + 1; }
     const uri = { fsPath: filePath, toString: () => 'file:///' + filePath.replace(/\\/g, '/') };
     return {
-        uri, lines, text,
+        uri, lines, text, version: 1,
         getText(range) {
             if (!range) return text;
             return text.slice(starts[range.start.line] + range.start.character, starts[range.end.line] + range.end.character);
@@ -419,6 +422,10 @@ function hoverHarness(documents) {
     const vscode = { MarkdownString, Hover, Position, Location, Range,
         workspace: {
             getConfiguration: () => ({ get: (_key, fallback) => fallback }),
+            fs: {
+                stat: async uri => ({ size: Buffer.byteLength(byPath.get(uri.fsPath).text) }),
+                readFile: async uri => Buffer.from(byPath.get(uri.fsPath).text),
+            },
             findFiles: async () => [...byPath.values()].map(doc => doc.uri),
             openTextDocument: async uri => {
                 if (!byPath.has(uri.fsPath)) throw new Error('missing ' + uri.fsPath);
@@ -689,4 +696,59 @@ test('接口 hover 显示设计笔记摘要与受限信任的「打开完整说�
             assert.equal(missing.contents.isTrusted, undefined);
         } finally { providers.dispose(); }
     } finally { fs.rmSync(root, { recursive: true, force: true }); }
+});
+
+test('同文件另一个模块里的变量不引用同名实例，重名定义按工程过滤或返回候选', async () => {
+    const { createLanguageProviders } = require('../src/editor/language');
+    const old = hoverDocument('C:/ws/old/pipe.sv', '/** legacy */\nmodule pipe(); endmodule');
+    const current = hoverDocument('C:/ws/rtl/pipe.sv', '/** current */\nmodule pipe(); endmodule');
+    const tb = hoverDocument('C:/ws/tb.sv', ['module tb;', '  pipe u_dat ();', 'endmodule',
+        'module other;', '  logic u_dat;', '  always_comb u_dat = 1;', 'endmodule'].join('\n'));
+    const vscode = hoverHarness([old, current, tb]);
+    for (const scoped of [false, true]) {
+        const sourceCatalog = scoped ? { onDidChange: () => ({ dispose() {} }), discover: async ({ file }) => {
+            assert.equal(file, tb.uri.fsPath);
+            return { uris: [current.uri, tb.uri], provenance: 'project' };
+        } } : null;
+        const providers = createLanguageProviders({ vscode, sourceCatalog, loadNativeModule: () => null });
+        try {
+            for (const line of [4, 5]) {
+                const position = wordPosition(tb, line, 'u_dat');
+                assert.equal(await providers.provideDefinition(tb, position), null);
+                assert.doesNotMatch((await providers.provideHover(tb, position))?.contents.value || '', /Instance|pipe/);
+            }
+            const pos = wordPosition(tb, 1, 'u_dat');
+            const def = await providers.provideDefinition(tb, pos);
+            const hover = (await providers.provideHover(tb, pos)).contents.value;
+            if (scoped) {
+                assert.equal(def.uri.fsPath, current.uri.fsPath);
+                assert.match(hover, /current/);
+            } else {
+                assert.deepEqual(def.map(item => item.uri.fsPath).sort(), [old.uri.fsPath, current.uri.fsPath]);
+                assert.doesNotMatch(hover, /legacy|current/);
+            }
+        } finally { providers.dispose(); }
+    }
+});
+
+test('同一窗口切换工程文件时定义跟随当前文件集', async () => {
+    const { createLanguageProviders } = require('../src/editor/language');
+    const projects = ['one', 'two'].map(name => [
+        hoverDocument('C:/ws/' + name + '/top.sv', 'module top; pipe u_dat(); endmodule'),
+        hoverDocument('C:/ws/' + name + '/pipe.sv', 'module pipe(); endmodule'),
+    ]);
+    const vscode = hoverHarness(projects.flat());
+    const sourceCatalog = { onDidChange: () => ({ dispose() {} }), discover: async ({ file }) => ({
+        provenance: 'project', uris: projects.find(([doc]) => doc.uri.fsPath === file).map(doc => doc.uri),
+    }) };
+    const providers = createLanguageProviders({ vscode, sourceCatalog, loadNativeModule: () => null });
+    try {
+        const concurrent = await Promise.all(projects.map(([top]) =>
+            providers.provideDefinition(top, wordPosition(top, 0, 'u_dat'))));
+        assert.deepEqual(concurrent.map(def => def.uri.fsPath), projects.map(([, pipe]) => pipe.uri.fsPath));
+        for (const [top, pipe] of [...projects, projects[0]]) {
+            const def = await providers.provideDefinition(top, wordPosition(top, 0, 'u_dat'));
+            assert.equal(def.uri.fsPath, pipe.uri.fsPath);
+        }
+    } finally { providers.dispose(); }
 });

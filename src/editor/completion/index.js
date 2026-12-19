@@ -10,6 +10,7 @@ const keyOf = uri => uri.toString();
 function createCompletionIndex({ vscode, onError = console.warn, sourceCatalog }) {
     const records = new Map();
     let fileUris = [], pending = null, dirty = true, needsDiscovery = true, generation = 0, incomplete = false, discoveryIncomplete = false, projectScoped = false;
+    let discoveryFile;
     const subscriptions = [];
     let includeSubscriptions = [];
     const config = () => vscode.workspace.getConfiguration('svtools.completion');
@@ -18,7 +19,7 @@ function createCompletionIndex({ vscode, onError = console.warn, sourceCatalog }
 
     function update(document) {
         const key = keyOf(document.uri), previous = records.get(key);
-        if (previous?.version === document.version && previous.document === document) return previous;
+        if (previous?.document === document && previous.version === document.version) return previous;
         const text = document.getText();
         const record = { uri: document.uri, model: parseDocument(text), document, version: document.version, bytes: Buffer.byteLength(text) };
         if (!isExcludedSourcePath(document.uri.fsPath)) records.set(key, record);
@@ -67,7 +68,7 @@ function createCompletionIndex({ vscode, onError = console.warn, sourceCatalog }
         for (const pattern of patterns) {
             if (token?.isCancellationRequested) { incomplete = true; break; }
             try {
-                const shared = sourceCatalog ? await sourceCatalog.discover({ root: typeof pattern === 'string' ? undefined : pattern.baseUri?.fsPath || pattern.base,
+                const shared = sourceCatalog?.discover ? await sourceCatalog.discover({ root: typeof pattern === 'string' ? undefined : pattern.baseUri?.fsPath || pattern.base,
                     limit, token, file: document?.uri.fsPath, preferProject: typeof pattern === 'string' }) : null;
                 if (shared?.truncated) incomplete = true;
                 if (typeof pattern === 'string') projectScoped = shared?.provenance === 'project';
@@ -86,6 +87,7 @@ function createCompletionIndex({ vscode, onError = console.warn, sourceCatalog }
     async function scan(token, document) {
         const revision = generation;
         if (needsDiscovery) {
+            discoveryFile = document.uri.fsPath;
             fileUris = await discover(token, document);
             needsDiscovery = generation !== revision || !!token?.isCancellationRequested;
         }
@@ -123,14 +125,19 @@ function createCompletionIndex({ vscode, onError = console.warn, sourceCatalog }
     }
 
     async function snapshot(document, token) {
-        update(document);
-        // 文件事件可能在异步读取中抵达；最多重试两次，持续编辑时仍明确返回不完整状态。
+        // 并发请求可能在等待另一个文件的工程扫描，等待结束后仍须核对文件集。
+        const wrongFile = () => sourceCatalog?.discover && discoveryFile !== document.uri.fsPath;
         for (let attempt = 0; attempt < 3; attempt++) {
-            if (dirty && !pending) pending = scan(token, document).finally(() => { pending = null; });
+            if (!pending) {
+                if (wrongFile()) { dirty = true; needsDiscovery = true; }
+                update(document);
+                if (dirty) pending = scan(token, document).finally(() => { pending = null; });
+            }
             if (pending) await pending;
-            if (!dirty || token?.isCancellationRequested) break;
+            if ((!dirty && !wrongFile()) || token?.isCancellationRequested) break;
         }
         const current = update(document);
+        if (wrongFile()) return { current, records: [current], fileUris: [], incomplete: true };
         return { current, records: [...records.values()], fileUris, incomplete: incomplete || dirty };
     }
 
