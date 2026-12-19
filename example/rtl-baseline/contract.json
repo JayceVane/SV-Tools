@@ -1,0 +1,44 @@
+{
+  "schemaVersion": 1,
+  "words": 8,
+  "reset": "discard-inflight",
+  "reverseReadyAllowed": false,
+  "scenarios": [
+    "burst",
+    "gaps",
+    "stall",
+    "reset"
+  ],
+  "variants": [
+    {
+      "id": "original",
+      "top": "pipe",
+      "capacity": 1,
+      "latency": 1
+    },
+    {
+      "id": "elastic",
+      "top": "elastic",
+      "capacity": 1,
+      "latency": 1
+    },
+    {
+      "id": "faulty",
+      "top": "faulty",
+      "capacity": 1,
+      "latency": 1
+    },
+    {
+      "id": "dual",
+      "top": "two_slot",
+      "capacity": 2,
+      "latency": 1
+    },
+    {
+      "id": "chain",
+      "top": "chain",
+      "capacity": 2,
+      "latency": 2
+    }
+  ]
+}
