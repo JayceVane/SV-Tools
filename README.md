@@ -77,6 +77,7 @@
 
 **Vivado 集成**（可选）
 
+- [FPGA 下载与 ILA 调试](docs/wiki/Vivado.md#fpga-下载与-ila-调试)（JTAG、触发采集、VCD 波形与 CSV）和 [Agent CLI 示例](skills/svtools-vivado/references/hardware.md)
 - 运行 TCL 脚本（工作区选择 / 右键当前文件）
 - ▶ 仿真（Icarus / Vivado xsim 引擎选择）与统一工程侧边栏
 - 工程创建向导（源文件分类、器件选型逐级筛选、顶层识别）+ 工程结构模板

@@ -116,9 +116,14 @@ test('Vivado 流程集中显示概览、构建和资产入口并校验快照世�
     h.setProject({...local,id:'vivado',kind:'vivado',path:path.resolve('bin/top.xpr')});
     await h.api.refresh();
     let snapshot=h.sent.at(-1);
-    assert.equal(snapshot.toolActions.length,7);
+    assert.equal(snapshot.toolActions.length,8);
     assert.equal(snapshot.toolActions.some(action => action.group === 'reports'), false);
     assert.equal(snapshot.toolActions[0].id,'projectSummary');
+    assert.equal(snapshot.toolActions[1].id,'hardware');
+    await h.message({action:'command',revision:snapshot.revision,command:'hardware'});
+    assert.equal(h.calls.at(-1)[0],'svtools.vivado.hardware');
+    assert.equal(h.calls.at(-1)[1].nodeData.xpr,path.resolve('bin/top.xpr'));
+    snapshot=h.sent.at(-1);
     assert.equal(snapshot.actions.some(action=>action.id==='projectSummary'),false);
     await h.message({action:'command',revision:snapshot.revision,command:'projectSummary'});
     assert.equal(h.calls.at(-1)[0],'svtools.vivado.summary');
@@ -151,6 +156,7 @@ test('Vivado 流程和工程概览入口跟随英文界面', async t => {
     await h.api.refresh();
     const actions = h.sent.at(-1).toolActions;
     assert.equal(actions.find(action => action.id === 'projectSummary').label, 'Project Overview');
+    assert.equal(actions.find(action => action.id === 'hardware').label, 'Program FPGA and Debug ILA');
     assert.equal(actions.find(action => action.id === 'implement').label, 'Implement');
 });
 test('文件视图聚合角色，实例视图区分同文件多实例，信号不会成为树节点', () => {

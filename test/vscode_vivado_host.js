@@ -17,6 +17,13 @@ async function run() {
     await vscode.commands.executeCommand('workbench.view.extension.svtools-vivado');
     let events = 0; const listener = panel.onDidChangeTreeData(() => { events++; });
     try {
+        await vscode.commands.executeCommand('svtools.vivado.hardware');
+        const hardwareTab = () => vscode.window.tabGroups.all.flatMap(group => group.tabs)
+            .find(tab => tab.label === 'Vivado · 硬件调试');
+        for (let n = 0; n < 50 && !hardwareTab(); n++) await new Promise(resolve => setTimeout(resolve, 100));
+        assert.ok(hardwareTab(), '硬件调试命令应创建 Webview');
+        await vscode.window.tabGroups.close(hardwareTab());
+        checks.push('硬件调试入口打开独立面板');
         const ids = flatten(panel.getChildren()).map(node => node.id);
         await vscode.commands.executeCommand('svtools.vivado.tree.refresh'); assert.ok(events > 0);
         assert.deepEqual(flatten(panel.getChildren()).map(node => node.id), ids); checks.push('真实刷新事件与稳定ID');

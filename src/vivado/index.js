@@ -845,6 +845,11 @@ function activateVivado(context, deps) {
         } catch (error) { vscode.window.showErrorMessage(overviewText.overviewFailed + '\n' + error.message); }
     }));
 
+    require('./hardware-view').activateHardware(context, {
+        vscode, findProjectXpr, ensureVivadoVersion, incrementalAction, tasks,
+        pickerToken: () => incrementalPicker?.token
+    });
+
     require('./asset-commands').activateAssetCommands(context, {
         vscode, findProjectXpr, incrementalAction, runIncrementalTcl, resolveBinDir,
         pickerToken: () => incrementalPicker?.token,
