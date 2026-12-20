@@ -18,6 +18,8 @@
 
 ## 模块级 Note 与接口 hover
 
+正文写法和悬停摘要示例见[模块文档写作建议](module-doc.md)。
+
 给 `interface` 或 `module` 写整体使用说明时，把 `//: 标题 [note:ID]` 放在声明前的注释区（marker 与声明之间只能有空白或注释，不能再有其它 HDL 代码）；也可以用 `//< 标题 [note:ID]` … `//>` 区域包住整个声明。例如：
 
 ```systemverilog
