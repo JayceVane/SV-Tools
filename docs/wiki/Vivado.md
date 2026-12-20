@@ -48,6 +48,32 @@
 
 若 DONE 为 1 但找不到 ILA，先核对板上设计与 LTX，再检查 Debug Hub 的用户扫描链、时钟和复位。例如 DDR3 例程的 Hub 接在 MIG 输出时钟上，输入时钟有跳变仍需确认低有效复位已释放。由同一板卡上的其他工具占用的 JTAG 目标需先释放。
 
+## DDR3 例程实板核验
+
+`02_FPGA_ddr3_pl_test` 的工程器件为 XC7Z100，使用 Vivado 2018.3。TEC100TAI_V12 上实测原版 `impl_2/top.bit` 下载完成，但看不到 ILA。独立诊断时，参考时钟分频信号有跳变，AA18 的 1024 个复位样本全为低。工程将 AA18 直接传给低有效的 MIG 复位，调试核又依赖 MIG 时钟。
+
+本次在隔离副本中将 MIG 复位输入固定为高，板上出现 `u_ila_0` 的 24 路探针。下面用 RTL 表达这次接线。
+
+```systemverilog
+wire sys_rst = 1'b0;       // 高有效的内部复位请求
+wire sys_rst_n = ~sys_rst; // 接到此例程 MIG 的 .sys_rst(sys_rst_n)
+```
+
+只在确认该板卡和 MIG 的复位极性后使用此接法。它取消了外部复位能力。实测使用临时位流，结束后已恢复原位流。重读原布线检查点时工具报告时序数据校验不一致。原检查点和常高副本在本机重算的 WNS 均为 −0.794 ns，工程随附报告为 +0.177 ns。以下记录仅说明采集窗口内的读写行为，时序收敛仍待确认。
+
+| 触发探针 | 观察位置 | 实测比较 |
+| --- | --- | --- |
+| `mem_test_m0/rd_burst_data_valid` | 有效同拍检查 `rd_burst_data` | 1503 个 256 位样本一致 |
+| `mem_test_m0/wr_burst_data_req` | 请求后下一拍检查 `wr_burst_data` | 1622 个 256 位样本一致 |
+
+两次均用上升沿触发、位置 128、深度 2048。用仓库中的脚本离线核验一个或多个采集目录，每个目录保留 `hardware.json`、`capture.csv` 和 `capture.vcd`。
+
+```powershell
+node scripts/verify-ddr3-ila.cjs 'D:/captures/read' 'D:/captures/write'
+```
+
+脚本核对文件指纹、触发沿、窗口完整性和 `error` 信号。按例程规则，将方向对应的突发地址、`test_cnt` 与计数器低 8 位相加，取低 16 位重复 16 次，独立比较 256 位数据。窗口末拍若恰好发出写请求，下一拍不可见，单独计入 `skippedLast`。
+
 ## 三种电路入口的 Top 策略
 
 | 从哪里进入 | 使用什么 Top |
