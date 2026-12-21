@@ -163,6 +163,11 @@ button:disabled, input:disabled, select:disabled { opacity: .45; cursor: default
 .grid-2 { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 9px; }
 .probe-row { grid-template-columns: minmax(0, 1fr) 82px; }
 .value-row { grid-template-columns: minmax(0, 1fr) 98px; }
+.trigger-extra { grid-template-columns: minmax(0, 1fr) 82px auto; align-items: end; }
+.trigger-extra .trigger-remove { margin-top: 10px; height: 30px; padding: 0 7px; }
+.trigger-controls { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 10px; flex-wrap: wrap; }
+.inline-field { display: flex; align-items: center; gap: 6px; color: var(--vscode-descriptionForeground); font-size: 11px; white-space: nowrap; }
+.inline-field select { width: auto; min-width: 108px; height: 28px; padding: 2px 6px; font-size: 11px; }
 .field-end { justify-content: flex-end; }
 .field-end .btn { width: 100%; }
 input, select {

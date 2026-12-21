@@ -137,7 +137,9 @@ function activateHardware(context, { vscode, findProjectXpr, ensureVivadoVersion
                 if (action !== 'scan') Object.assign(options, { target:device.target, device:device.device, ltx:info.ltx });
                 if (action === 'capture') {
                     if (!binding || binding.device !== device) throw new Error('请先读取当前板卡的探针');
-                    Object.assign(options, { ila:message.ila, trigger:message.trigger, position:message.position, wait:message.wait,
+                    const triggers = Array.isArray(message.triggers) ? message.triggers.filter(item => typeof item === 'string' && item) : [];
+                    Object.assign(options, { ila:message.ila, trigger:triggers.length > 1 ? triggers : (triggers[0] || message.trigger),
+                        triggerMode:message.triggerMode || 'AND', position:message.position, wait:message.wait,
                         expectedInputs:binding.inputs });
                     if (message.pulse) Object.assign(options, { vio:message.vio, pulse:message.pulse, duration:message.duration });
                 }

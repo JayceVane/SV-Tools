@@ -59,8 +59,27 @@
         <div id="debug" hidden>
           <label class="field"><span class="field-label">调试核</span><select id="ila"></select></label>
           <div class="grid-2 probe-row">
-            <label class="field"><span class="field-label">触发探针</span><select id="probe"></select></label>
-            <label class="field"><span class="field-label">比较值</span><input id="compare" value="1" placeholder="R / 1" spellcheck="false"></label>
+            <label class="field"><span class="field-label">触发探针 1</span><select id="probe"></select></label>
+            <label class="field"><span class="field-label">比较值 1</span><input id="compare" required value="1" placeholder="R / 1" spellcheck="false"></label>
+          </div>
+          <div id="triggerRow2" class="grid-2 probe-row trigger-extra" hidden>
+            <label class="field"><span class="field-label">触发探针 2</span><select id="probe2"></select></label>
+            <label class="field"><span class="field-label">比较值 2</span><input id="compare2" required value="1" placeholder="R / 1" spellcheck="false"></label>
+            <button id="removeTrigger2" class="btn subtle sm trigger-remove" type="button" title="移除条件 2">移除</button>
+          </div>
+          <div id="triggerRow3" class="grid-2 probe-row trigger-extra" hidden>
+            <label class="field"><span class="field-label">触发探针 3</span><select id="probe3"></select></label>
+            <label class="field"><span class="field-label">比较值 3</span><input id="compare3" required value="1" placeholder="R / 1" spellcheck="false"></label>
+            <button id="removeTrigger3" class="btn subtle sm trigger-remove" type="button" title="移除条件 3">移除</button>
+          </div>
+          <div id="triggerRow4" class="grid-2 probe-row trigger-extra" hidden>
+            <label class="field"><span class="field-label">触发探针 4</span><select id="probe4"></select></label>
+            <label class="field"><span class="field-label">比较值 4</span><input id="compare4" required value="1" placeholder="R / 1" spellcheck="false"></label>
+            <button id="removeTrigger4" class="btn subtle sm trigger-remove" type="button" title="移除条件 4">移除</button>
+          </div>
+          <div class="trigger-controls">
+            <button id="addTrigger" class="btn subtle sm" type="button">＋ 添加触发信号</button>
+            <label class="inline-field" title="多个触发条件按所选逻辑组合"><span>组合逻辑</span><select id="triggerMode"><option value="AND">AND · 全部成立</option><option value="OR">OR · 任一成立</option><option value="NAND">NAND</option><option value="NOR">NOR</option></select></label>
           </div>
           <div class="grid-2">
             <label class="field"><span class="field-label">触发位置</span><div class="input-shell"><input type="number" id="position" required min="0" value="0"><span>点</span></div></label>

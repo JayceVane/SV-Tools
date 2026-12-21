@@ -25,6 +25,39 @@
         $(id).replaceChildren(...nodes);
         $(id).value = nodes.find(n => !n.disabled)?.value ?? '';
     }
+    function activeTriggers() {
+        const rows = [];
+        if ($('probe').value) rows.push({ probe:$('probe').value, compare:$('compare') });
+        for (const index of ['2','3','4']) {
+            if ($('triggerRow'+index).hidden !== false) continue;
+            if ($('probe'+index).value) rows.push({ probe:$('probe'+index).value, compare:$('compare'+index) });
+        }
+        return rows;
+    }
+    function clearExtraTriggers() {
+        for (const index of ['2','3','4']) {
+            $('triggerRow'+index).hidden = true;
+            $('probe'+index).value = '';
+            $('compare'+index).value = '1';
+        }
+    }
+    function addTrigger() {
+        if (!selected()?.probes.length || !$('probe').value) return;
+        const index = ['2','3','4'].find(i => $('triggerRow'+i).hidden !== false);
+        if (!index) return;
+        const used = new Set(activeTriggers().map(trigger => trigger.probe));
+        choices('probe'+index, selected().probes.map(p => [p.name, p.name + '  ·  ' + p.width + ' bit', used.has(p.name)]));
+        if (!$('probe'+index).value) return;
+        $('compare'+index).value = '1';
+        $('triggerRow'+index).hidden = false;
+        update();
+    }
+    function removeTrigger(index) {
+        $('triggerRow'+index).hidden = true;
+        $('probe'+index).value = '';
+        $('compare'+index).value = '1';
+        update();
+    }
     function update() {
         const valid = !!devices[$('device').value]?.compatible;
         $('program').disabled = !valid || !info.file;
@@ -34,8 +67,15 @@
         $('empty').hidden = !!selected();
         $('compare').disabled = !$('probe').value;
         $('capture').disabled = !valid || !selected();
+        const triggers = activeTriggers();
+        $('triggerMode').disabled = !$('probe').value;
+        $('addTrigger').disabled = !selected() || !$('probe').value || !selected().probes.length ||
+            !['2','3','4'].some(index => $('triggerRow'+index).hidden !== false);
         const probe = selected()?.probes.find(p => p.name === $('probe').value);
-        $('hint').textContent = probe ? '输入 ' + probe.width + ' 位比较值。0 / 1 为电平，R / F 为上升沿 / 下降沿，X 忽略该位。'
+        $('hint').textContent = probe
+            ? triggers.length > 1
+                ? '当前 ' + triggers.length + ' 个条件，按 ' + ($('triggerMode').value || 'AND') + ' 组合；比较串长度需等于各位宽，X 表示忽略该位。'
+                : '输入 ' + probe.width + ' 位比较值。0 / 1 为电平，R / F 为上升沿 / 下降沿，X 忽略该位。'
             : '立即触发。位置按采样点编号，从 0 开始。';
         $('vioDebug').hidden = !selectedVio();
         $('vioEmpty').hidden = !!selectedVio();
@@ -59,6 +99,8 @@
         const core = selected();
         if (core) {
             choices('probe', [['','立即触发'], ...core.probes.map(p => [p.name,p.name + '  ·  ' + p.width + ' bit'])]);
+            clearExtraTriggers();
+            $('triggerMode').value = 'AND';
             $('position').max = String(core.depth - 1);
             $('position').value = '0';
             $('count').textContent = core.probes.length + ' 个探针 · ' + core.depth + ' 点';
@@ -80,6 +122,7 @@
     function reset() {
         ilas = []; vios = []; pulseChoices = [];
         choices('ila', []); choices('vio', []); choices('vioOutput', []); choices('capturePulse', [['','不脉冲']]);
+        clearExtraTriggers(); $('triggerMode').value = 'AND';
         $('vioProbes').textContent = '';
         $('artifacts').hidden = true;
         clearWave();
@@ -89,9 +132,15 @@
         if ($('controls').disabled) return;
         const message = {action, device:$('device').value};
         if (action === 'capture') {
+            const triggers = activeTriggers();
+            if (!triggers.every(trigger => trigger.compare.value.trim() && trigger.compare.reportValidity())) return;
             if (!['position','wait'].every(id => $(id).reportValidity())) return;
             message.ila = selected().name;
-            if ($('probe').value) message.trigger = $('probe').value + '=' + $('compare').value.trim();
+            if (triggers.length) {
+                message.trigger = triggers[0].probe + '=' + triggers[0].compare.value.trim();
+                message.triggers = triggers.map(trigger => trigger.probe + '=' + trigger.compare.value.trim());
+                message.triggerMode = $('triggerMode').value || 'AND';
+            }
             message.position = Number($('position').value);
             message.wait = Number($('wait').value);
             if ($('capturePulse').value) {
@@ -222,7 +271,13 @@
     $('vio').addEventListener('change', changeVio);
     $('vioOutput').addEventListener('change', update);
     $('vioValue').addEventListener('input', update);
-    $('probe').addEventListener('change', update);
+    $('probe').addEventListener('change', () => { if (!$('probe').value) clearExtraTriggers(); update(); });
+    for (const index of ['2','3','4']) {
+        $('probe'+index).addEventListener('change', update);
+        $('removeTrigger'+index).addEventListener('click', () => removeTrigger(index));
+    }
+    $('addTrigger').addEventListener('click', addTrigger);
+    $('triggerMode').addEventListener('change', update);
     choices('device', [['','请先扫描 JTAG']]);
     $('status').textContent = '请扫描本机 JTAG，选择与工程匹配的板卡。';
     send('ready');

@@ -97,23 +97,36 @@ proc vio_report {cores} {
 }
 
 proc capture {core vio output} {
-    global trigger compare position waitMs
+    global triggerCount triggerMode position waitMs
     set depth [get_property CONTROL.DATA_DEPTH $core]
     if {$position >= $depth} {error "Trigger position outside ILA depth $depth"}
-    set matched {}
-    foreach probe [get_hw_probes -of_objects $core] {
-        if {[get_property NAME $probe] eq $trigger} {lappend matched $probe}
+    set conditions {}
+    for {set i 0} {$i < $triggerCount} {incr i} {
+        set name [set ::triggerProbe$i]
+        set compare [set ::triggerCompare$i]
+        set matched {}
+        foreach probe [get_hw_probes -of_objects $core] {
+            if {[get_property NAME $probe] eq $name} {lappend matched $probe}
+        }
+        if {[llength $matched] != 1} {error "Trigger probe not found or ambiguous: $name"}
+        if {[get_property WIDTH $matched] != [string length $compare]} {
+            error "Trigger width does not match probe: $name"
+        }
+        lappend conditions [list $matched $compare]
     }
-    if {$trigger ne "" && [llength $matched] != 1} {error "Trigger probe not found or ambiguous: $trigger"}
-    if {$trigger ne "" && [get_property WIDTH $matched] != [string length $compare]} {
-        error "Trigger width does not match probe"
+    if {$triggerCount > 0 && [lsearch -exact {AND OR NAND NOR} $triggerMode] < 0} {
+        error "Unsupported trigger mode: $triggerMode"
     }
     reset_hw_ila -reset_compare_values true $core
     set_property CONTROL.TRIGGER_POSITION $position $core
-    if {$trigger eq ""} {
+    if {$triggerCount == 0} {
         run_hw_ila -trigger_now $core
     } else {
-        set_property TRIGGER_COMPARE_VALUE "eq[string length $compare]'b$compare" $matched
+        set_property CONTROL.TRIGGER_CONDITION $triggerMode $core
+        foreach entry $conditions {
+            lassign $entry probe compare
+            set_property TRIGGER_COMPARE_VALUE "eq[string length $compare]'b$compare" $probe
+        }
         run_hw_ila $core
     }
     record armed

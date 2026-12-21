@@ -96,6 +96,43 @@ test('ILA 只接受完整窗口及约定触发点，空采集和截断都失败'
     assert.equal(run.artifacts.find(a=>a.kind==='vcd').sha256.length,64);
 });
 
+test('多探针逻辑触发支持 AND/OR/NAND/NOR 并核对名称、组合与宽度',async t=>{
+    const {capture}=await fixture(t);
+    const multi={...capture,trigger:['bus/valid=R','bus/error=0'],triggerMode:'or'};
+    const prepared=await prepareHardware('capture',multi);
+    assert.equal(prepared.params.triggerCount,2);
+    assert.equal(prepared.params.triggerMode,'OR');
+    assert.equal(prepared.params.triggerProbe0,'bus/valid');
+    assert.equal(prepared.params.triggerCompare0,'R');
+    assert.equal(prepared.params.triggerProbe1,'bus/error');
+    assert.equal(prepared.params.triggerCompare1,'0');
+    assert.equal(prepared.params.trigger,'bus/valid');
+    assert.equal(prepared.params.compare,'R');
+    for(const [patch,why] of [
+        [{trigger:['bus/valid=R','bus/valid=F']},/只能配置一次/],
+        [{triggerMode:'XOR'},/触发逻辑/],
+        [{trigger:undefined,triggerMode:'OR'},/先添加/],
+        [{trigger:['bus/valid=']},/触发格式/],
+        [{trigger:['bus/valid=XXXX']},/触发格式/],
+        [{triggerMode:1},/触发逻辑/],
+        [{trigger:['bus/valid=R',null]},/触发格式/]
+    ]) await assert.rejects(prepareHardware('capture',{...multi,...patch}),why);
+    await assert.rejects(prepareHardware('probes',{...capture,triggerMode:'AND'}),/只有 capture/);
+    const run=await hardware('capture',multi,{runner:async args=>{
+        await fs.writeFile(path.join(args.runDirectory,'capture.csv'),csv);
+        await fs.writeFile(path.join(args.runDirectory,'capture.vcd'),'$enddefinitions $end\n#0\n#1\n');
+        return reply('done\n'+probes+'captured\t2\n')(args);
+    }});
+    assert.equal(run.data.trigger.mode,'OR');
+    assert.deepEqual(run.data.trigger.conditions,[{probe:'bus/valid',compare:'R'},{probe:'bus/error',compare:'0'}]);
+    assert.equal(run.data.trigger.probe,'bus/valid');
+    assert.equal(run.data.trigger.compare,'R');
+    const single=await prepareHardware('capture',capture);
+    assert.equal(single.params.triggerCount,1);
+    assert.equal(single.params.triggerMode,'AND');
+    assert.equal(single.params.triggerProbe0,'bus/valid');
+});
+
 const vioProbes='vio\tu_vio\nvioProbe\tstart_test\tOUT\t1\t0\nvioProbe\ttest_tag\tOUT\t8\t0\nvioProbe\ttag_echo\tIN\t8\t0\n';
 
 test('VIO 读写在调用前核对实例、方向与写入格式，写入结果必须有回读证据',async t=>{

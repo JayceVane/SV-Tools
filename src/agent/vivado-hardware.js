@@ -44,7 +44,8 @@ function vioOptions(action, input) {
     if (selected ? !valid(input.vio) : input.vio !== undefined) invalid('读取、写入或脉冲须用 --vio 指定实例');
     if (isPulse ? !valid(input.pulse) : input.pulse !== undefined || input.duration !== undefined)
         invalid('脉冲须指定 --pulse 单比特输出名');
-    if (action === 'capture' && isPulse && !input.trigger) invalid('联动采集须配置 ILA 触发条件');
+    const hasTrigger = Array.isArray(input.trigger) ? input.trigger.length > 0 : !!input.trigger;
+    if (action === 'capture' && isPulse && !hasTrigger) invalid('联动采集须配置 ILA 触发条件');
     if (!Array.isArray(writes) || writes.length > 256 || (action === 'vio.write') !== (writes.length > 0))
         invalid('仅 vio write 接受 --set 输出名=值，最多 256 项');
     const args = { vioCell:input.vio || '', pulse:input.pulse || '', duration:input.duration ?? 20, writeCount:writes.length };
@@ -60,6 +61,28 @@ function vioOptions(action, input) {
     return args;
 }
 
+const TRIGGER_MODES = ['AND', 'OR', 'NAND', 'NOR'];
+function triggerOptions(input) {
+    const raw = input.trigger === undefined ? [] : Array.isArray(input.trigger) ? input.trigger : [input.trigger];
+    if (raw.length > 64) invalid('触发条件最多 64 项');
+    if (input.triggerMode !== undefined && typeof input.triggerMode !== 'string') invalid('触发逻辑必须为 AND、OR、NAND 或 NOR');
+    const mode = String(input.triggerMode ?? 'AND').trim().toUpperCase();
+    if (!TRIGGER_MODES.includes(mode)) invalid('触发逻辑必须为 AND、OR、NAND 或 NOR');
+    if (!raw.length && input.triggerMode !== undefined) invalid('配置 --trigger-mode 前请先添加 --trigger 触发条件');
+    const conditions = [];
+    const seen = new Set();
+    for (const item of raw) {
+        if (typeof item !== 'string' || /[\x00-\x1f]/.test(item)) invalid('触发格式为 探针名=二进制值，可用 R/F 表示边沿、X 表示忽略位');
+        const match = item.match(/^([^=]+)=([01RFX]+)$/i);
+        if (!match || /^x+$/i.test(match[2])) invalid('触发格式为 探针名=二进制值，可用 R/F 表示边沿、X 表示忽略位');
+        const probe = match[1];
+        if (seen.has(probe)) invalid('同一触发探针只能配置一次: ' + probe);
+        seen.add(probe);
+        conditions.push({ probe, compare: match[2].toUpperCase() });
+    }
+    return { mode, conditions };
+}
+
 function optionsFor(action, input) {
     if (!['scan', 'program', 'probes', 'capture', 'vio.list','vio.read','vio.write','vio.pulse'].includes(action)) invalid('未知硬件操作');
     if (!input.project || !/\.xpr$/i.test(input.project)) invalid('请指定 --project 工程.xpr');
@@ -68,18 +91,24 @@ function optionsFor(action, input) {
     if (action !== 'program' && input.file) invalid('仅 program 接受 --file');
     if (action === 'scan' && (input.ltx || input.target || input.device)) invalid('scan 不接收目标或探针文件');
     if (!['program','scan'].includes(action) && !input.ltx) invalid('请指定 --ltx 探针文件');
-    if (action !== 'capture' && ['ila','trigger','position','wait'].some(k => input[k] !== undefined))
+    if (action !== 'capture' && ['ila','trigger','triggerMode','position','wait'].some(k => input[k] !== undefined))
         invalid('只有 capture 能设置 ILA 和触发参数');
     if (action === 'capture' && !input.ila) invalid('请用 --ila 指定探针列表中的实例名');
     const { target = '', device = '', ila = '', position = 0, wait = 10000 } = input;
-    for (const text of [target, device, ila, input.trigger ?? ''])
+    const triggers = triggerOptions(input);
+    for (const text of [target, device, ila, ...triggers.conditions.map(condition => condition.probe)])
         if (typeof text !== 'string' || /[\x00-\x1f]/.test(text)) invalid('硬件标识不能包含控制字符');
     if (!Number.isSafeInteger(position) || position < 0 || !Number.isSafeInteger(wait) || wait < 100 || wait > 600000)
         invalid('触发位置需为非负整数，--wait 范围为 100 到 600000 毫秒');
-    const match = input.trigger?.match(/^([^=]+)=([01RFX]+)$/i);
-    if (input.trigger !== undefined && (!match || /^x+$/i.test(match[2]))) invalid('触发格式为 探针名=二进制值，可用 R/F 表示边沿、X 表示忽略位');
-    return { ...vioOptions(action,input), action, targetName: target, deviceName: device, cell: ila, position, waitMs: wait,
-        trigger: match?.[1] || '', compare: match?.[2].toUpperCase() || '', hasLtx: input.ltx ? 1 : 0 };
+    const first = triggers.conditions[0];
+    const params = { ...vioOptions(action,input), action, targetName: target, deviceName: device, cell: ila, position, waitMs: wait,
+        trigger: first?.probe || '', compare: first?.compare || '', triggerMode: triggers.mode, triggerCount: triggers.conditions.length,
+        hasLtx: input.ltx ? 1 : 0 };
+    triggers.conditions.forEach((condition, index) => {
+        params['triggerProbe' + index] = condition.probe;
+        params['triggerCompare' + index] = condition.compare;
+    });
+    return params;
 }
 
 function compatible(part, devicePart) {
@@ -207,7 +236,9 @@ async function hardware(action, input, { runner, task } = {}) {
         if (options.pulse) { data.vio.pulse = options.pulse; data.vio.durationMs = params.duration; }
     }
     if (action === 'capture') data.trigger = { ila:params.cell, probe:params.trigger || null,
-        compare:params.compare || null, position:params.position, waitMs:params.waitMs };
+        compare:params.compare || null, mode:params.triggerCount ? params.triggerMode : null,
+        conditions:Array.from({ length:params.triggerCount }, (_,index) => ({ probe:params['triggerProbe' + index], compare:params['triggerCompare' + index] })),
+        position:params.position, waitMs:params.waitMs };
     try {
         ensureSucceeded(summary, stdout, logs);
         const selected = report.devices[0];

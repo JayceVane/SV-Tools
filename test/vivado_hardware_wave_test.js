@@ -16,6 +16,12 @@ test('嵌入式波形页面保留原查看器脚本并使用同一 nonce 注入�
     assert.ok(embedded.includes('<style nonce="wave-42">'));
     assert.ok(embedded.includes('body.embedded > header'));
     assert.ok(embedded.includes('window.parent.postMessage({ svtoolsWave: message }, "*")'));
+    assert.ok(embedded.includes('new MutationObserver(syncTheme)'));
+    assert.ok(embedded.includes('vscode-high-contrast-light'));
+    assert.ok(embedded.includes('document.body.classList.toggle(name, name === kind)'));
+    const css = require('node:fs').readFileSync(require('node:path').join(__dirname, '../src/waveform/view.css'), 'utf8');
+    assert.match(css, /body\.vscode-light/);
+    assert.match(css, /body\[data-vscode-theme-kind='vscode-high-contrast-light'\]/);
     assert.equal(embedWaveformHtml(''), '');
     assert.equal(embedWaveformHtml('<html></html>'), '<html></html>');
 });
@@ -25,6 +31,8 @@ test('DDR3 采集默认选择触发点、方向和关键状态，非匹配信号
     const keys = pickWaveKeys({ vars }, { trigger: { probe: 'mem_test_m0/wr_burst_data_req' } });
     assert.deepEqual(keys, ['dut._TRIGGER', 'dut.mem_test_m0/wr_burst_data_req', 'dut.mem_test_m0/wr_burst_data', 'dut.mem_test_m0/wr_burst_addr', 'dut.mem_test_m0/wr_cnt', 'dut.mem_test_m0/error', 'dut.mem_test_m0/test_cnt']);
     assert.equal(keys.length, 7);
+    const mixed = pickWaveKeys({ vars }, { trigger: { conditions: [{ probe:'mem_test_m0/error', compare:'1' }, { probe:'mem_test_m0/wr_burst_data_req', compare:'R' }] } });
+    assert.deepEqual(mixed, ['dut._TRIGGER','dut.mem_test_m0/error','dut.mem_test_m0/wr_burst_data_req','dut.mem_test_m0/wr_burst_data','dut.mem_test_m0/wr_burst_addr','dut.mem_test_m0/wr_cnt','dut.mem_test_m0/test_cnt']);
     const fallback = pickWaveKeys({ vars: [{path:'a'},{path:'b'},{path:'c'},{path:'d'},{path:'e'},{path:'f'}] }, {});
     assert.deepEqual(fallback, ['a','b','c','d','e']);
     assert.deepEqual(pickWaveKeys({}, {}), []);

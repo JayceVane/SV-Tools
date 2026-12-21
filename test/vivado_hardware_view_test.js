@@ -51,7 +51,7 @@ async function panelFixture(t, { vios = false } = {}) {
             {name:'start_test',direction:'OUT',width:1,value:'0'},{name:'tag_echo',direction:'IN',width:8,value:'0'}]
             .map(p => action==='vio.write' && p.name==='test_tag' ? {...p,value:'a5'} : {...p});
         const data = {devices:[{device:'xc7z100_0',target:'cable',idcode:'1',compatible:true}],
-            ilas:action==='scan'?[]:[{name:'debug',depth:1024,probes:[{name:'rd_valid',width:1}]}],
+            ilas:action==='scan'?[]:[{name:'debug',depth:1024,probes:[{name:'rd_valid',width:1},{name:'err_flag',width:1}]}],
             vios:action==='scan'?[]:vios?[{name:'u_vio',probes:vioProbes}]:[],
             inputs:{ltx:{sha256:'expected'}}};
         if(action==='capture') Object.assign(data,{samples:1024,trigger:{position:options.position,probe:options.trigger?.split('=')[0]||null},vcd:'captured.vcd'});
@@ -179,4 +179,30 @@ test('采集结果在面板内加载波形查看器，自动选择触发点附�
     assert.equal(waveEntries.length,2);
     assert.equal(waveEntries[0].disposed,true);
     assert.equal(waveEntries[1].disposed,false);
+});
+
+test('硬件面板可叠加多个触发条件、移除条件并按所选逻辑组合', async t => {
+    const {click,get,calls}=await panelFixture(t);
+    await click('scan'); await click('probes');
+    assert.equal(get('triggerRow2').hidden,true);
+    get('probe').value='rd_valid'; get('probe').change(); get('compare').value='R';
+    get('triggerMode').value='OR';
+    get('addTrigger').click();
+    assert.equal(get('triggerRow2').hidden,false);
+    assert.equal(get('probe2').value,'err_flag');
+    get('compare2').value='0'; get('position').value='128';
+    assert.equal(get('probe2').change!==undefined || get('compare2').addEventListener!==undefined,true);
+    await click('capture');
+    let message=calls.at(-1);
+    assert.equal(message.action,'capture');
+    assert.deepEqual(Array.from(message.options.trigger),['rd_valid=R','err_flag=0']);
+    assert.equal(message.options.triggerMode,'OR');
+    assert.equal(get('hint').textContent.includes('2 个条件'),true);
+    get('removeTrigger2').click();
+    assert.equal(get('triggerRow2').hidden,true);
+    assert.equal(get('hint').textContent.includes('1 位比较值'),true);
+    await click('capture');
+    message=calls.at(-1);
+    assert.equal(message.options.trigger,'rd_valid=R');
+    assert.equal(message.options.triggerMode,'OR');
 });

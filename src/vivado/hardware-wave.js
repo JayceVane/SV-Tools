@@ -26,8 +26,31 @@ function embedWaveformHtml(html) {
         '});',
         'document.body.classList.add("embedded");',
         'try {',
-        '  const kind = window.parent.document.body.getAttribute("data-vscode-theme-kind");',
-        '  if (kind) document.body.setAttribute("data-vscode-theme-kind", kind);',
+        '  const parentBody = window.parent.document.body, parentRoot = window.parent.document.documentElement;',
+        '  const themeFrom = () => {',
+        '    for (const node of [parentBody, parentRoot]) {',
+        '      const kind = node && node.getAttribute && node.getAttribute("data-vscode-theme-kind");',
+        '      if (kind) return kind;',
+        '    }',
+        '    for (const node of [parentBody, parentRoot]) {',
+        '      if (!node || !node.classList) continue;',
+        '      if (node.classList.contains("vscode-high-contrast-light")) return "vscode-high-contrast-light";',
+        '      if (node.classList.contains("vscode-high-contrast")) return "vscode-high-contrast";',
+        '      if (node.classList.contains("vscode-light")) return "vscode-light";',
+        '      if (node.classList.contains("vscode-dark")) return "vscode-dark";',
+        '    }',
+        '    return "vscode-dark";',
+        '  };',
+        '  const syncTheme = () => {',
+        '    const kind = themeFrom();',
+        '    document.body.setAttribute("data-vscode-theme-kind", kind);',
+        '    for (const name of ["vscode-light", "vscode-dark", "vscode-high-contrast", "vscode-high-contrast-light"])',
+        '      document.body.classList.toggle(name, name === kind);',
+        '  };',
+        '  const observer = new MutationObserver(syncTheme);',
+        '  observer.observe(parentBody, { attributes: true, attributeFilter: ["class", "data-vscode-theme-kind"] });',
+        '  observer.observe(parentRoot, { attributes: true, attributeFilter: ["class", "data-vscode-theme-kind"] });',
+        '  syncTheme();',
         '} catch (error) { /* cross-origin iframe keeps the dark viewer defaults */ }',
         'window.addEventListener("message", event => {',
         '  if (event.source !== window.parent || !event.data || !event.data.svtoolsWave) return;',
@@ -51,10 +74,15 @@ function pickWaveKeys(metadata, capture = {}) {
     const keys = [];
     const add = path => { if (path && !keys.includes(path) && keys.length < 7) keys.push(path); };
     add(vars.find(path => leafName(path) === '_TRIGGER'));
-    const probe = capture?.trigger?.probe;
-    if (probe) add(vars.find(path => path === probe || path.endsWith('/' + probe) || path.endsWith('.' + probe)));
-    const direction = /(?:^|[_/.])(wr|write)(?:[_/.]|$)/i.test(probe || '') ? 'wr'
+    const trigger = capture?.trigger;
+    const probes = Array.isArray(trigger?.conditions) && trigger.conditions.length
+        ? trigger.conditions.map(condition => condition.probe).filter(Boolean)
+        : [trigger?.probe].filter(Boolean);
+    for (const probe of probes) add(vars.find(path => path === probe || path.endsWith('/' + probe) || path.endsWith('.' + probe)));
+    const directionOf = probe => /(?:^|[_/.])(wr|write)(?:[_/.]|$)/i.test(probe || '') ? 'wr'
         : /(?:^|[_/.])(rd|read)(?:[_/.]|$)/i.test(probe || '') ? 'rd' : '';
+    const directions = probes.map(directionOf).filter(Boolean);
+    const direction = directions.includes('wr') ? 'wr' : directions[0] || '';
     const preferred = direction ? [direction + '_burst_data', direction + '_burst_addr', direction + '_cnt'] : [];
     preferred.push('error', 'test_cnt');
     for (const name of preferred) add(vars.find(path => leafName(path) === name));

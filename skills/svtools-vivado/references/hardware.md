@@ -23,7 +23,7 @@ svtools-agent vivado hw capture @base @board --ltx "$run/top.ltx" --ila u_ila_0 
 
 - **下载**　程序核对 .bit 头中的器件、封装、载荷长度和可用的版本字段，按确切线缆和器件名下载输入快照。仅下载可省略 `--ltx`。关注 `downloaded`、`done` 和 `missingIlas`。下载完成后若有 `ILA_MISSING` 警告，先排查 Debug Hub 时钟、复位、用户扫描链与 LTX 版本，避免反复下载。
 - **探针**　使用同次实现的 JSON 格式 LTX。按 `ilas[].name` 选择实例，查看深度和探针名称、位宽。板上已有对应位流时直接从这一步开始。
-- **触发**　默认立即触发。单探针条件可加 `--trigger 'mem_test_m0/rd_burst_data_valid=R'`，以实际枚举的名称为准。比较串逐位使用 0、1、R（上升沿）、F（下降沿）、X（忽略），长度等于探针位宽。位置从 0 开始，小于深度。`--wait` 默认 10000 毫秒，范围 100 至 600000。每次采集重置所选核的触发比较条件，请先释放其他 Hardware Manager 对目标的占用。
+- **触发**　默认立即触发。单探针条件可加 `--trigger 'mem_test_m0/rd_burst_data_valid=R'`，以实际枚举的名称为准。多个条件重复 `--trigger`（例如再加 `--trigger 'mem_test_m0/error=0'`），并用 `--trigger-mode AND|OR|NAND|NOR` 选择 Vivado 基本触发模式的全局逻辑，默认 `AND`；同一探针只能出现一次。比较串逐位使用 0、1、R（上升沿）、F（下降沿）、X（忽略），长度等于对应探针位宽，不能全为 X。位置从 0 开始，小于深度。`--wait` 默认 10000 毫秒，范围 100 至 600000。每次采集重置所选核的触发比较条件，请先释放其他 Hardware Manager 对目标的占用。回执 `trigger.conditions[]` 与 `trigger.mode` 保留实际条件，`trigger.probe`/`compare` 为第一个条件的兼容字段。
 - **核验**　从 `data.runDirectory` 读取 `hardware.json` 和日志。采集会核对 CSV 的样本序号、深度和触发行。只有成功才使用 `data.csv`、`data.vcd` 及回执中的 SHA-256。Vivado 2018.3 VCD 的 tick 表示采样序号，不能直接把 1 ps 当作板上采样周期。用 `wave signals` 核对路径，按需选择少量轨道查看触发点附近的波形。
 
 ## VIO 读取、写入与脉冲
@@ -42,6 +42,6 @@ svtools-agent vivado hw vio pulse @base @board --ltx "$run/top.ltx" --vio u_vio 
 - **脉冲**　`vio pulse` 只接受当前回读为低的单比特输出，`--duration` 为 1 至 10000 毫秒，默认 20。工具先拉高、等待、再恢复低电平；回执必须同时包含 `pulseHigh` 与 `restored`。脉冲结束后要重新读取以确认目标外设状态。
 - **ILA 联动**　在 `capture` 直接加 `--vio <实例> --pulse <单比特输出>`；该模式必须同时提供 `--trigger`。工具先武装 ILA，再发出并恢复脉冲，只有 `armed`、`pulseHigh`、`restored` 和完整采样窗口都核对通过才返回成功。`capture` 不接受 `--set`；需要预先配置其它输出时先单独执行 `vio write`。
 
-硬件调试面板同样提供 VIO 区域：读取 VIO 后显示各探针的方向、位宽和当前值，可选择输出写入或脉冲；ILA 的「采集前脉冲」可选当前为低的单比特输出，随下一次采集联动发出。
+硬件调试面板同样提供 VIO 区域：读取 VIO 后显示各探针的方向、位宽和当前值，可选择输出写入或脉冲；ILA 的「采集前脉冲」可选当前为低的单比特输出，随下一次采集联动发出。面板的 ILA 区域可点「添加触发信号」叠加最多 4 个条件，并用「组合逻辑」选择 AND / OR / NAND / NOR；采集结果直接显示在同一面板的内嵌波形查看器中，明暗配色跟随当前 VS Code 主题。
 
 DDR3 演示中的 VIO 控制用于验证从时钟分频得到 `vio_clk` 后 ILA 与 VIO 可以在 MIG 未完成校准时仍被识别。写入 `test_tag=0xA5` 后应回读到 `tag_echo=a5`；脉冲 `start_test` 后 `test_running` 变高，随后可用 `mem_test_m0/wr_burst_data_req=R` 联动采集。示例构建与实测记录见仓库中的 `example/ddr3-vio/README.md`。

@@ -33,7 +33,8 @@ const help=`SV Tools headless CLI (API 1)
   vivado hw program --project <xpr> --target <cable> --device <name> --file <bit> [--ltx <ltx>]
   vivado hw probes --project <xpr> --target <cable> --device <name> --ltx <ltx>
   vivado hw capture --project <xpr> --target <cable> --device <name> --ltx <ltx> --ila <cell>
-                    [--trigger <probe=01RXF>] [--position <sample>] [--wait <ms>]
+                    [--trigger <probe=01RXF> ...] [--trigger-mode AND|OR|NAND|NOR]
+                    [--position <sample>] [--wait <ms>]
   vivado report timing|utilization|drc|power [--run <id>]
   vivado run [--run synth_1|impl_1] [--jobs <n>] [--bitstream]
                     [--vio <cell> --pulse <output> [--duration <ms>]]
@@ -109,12 +110,12 @@ Output:  JSON on stdout; --help and --version return text.
 Node.js >=22. The existing Rust formatter CLI remains available in bin/.
 `;
 function argumentsFor(argv) {
-    const strings=['vio','pulse','duration','device','ltx','ila','trigger','position','wait','layout','focus','before','after','workspace','config','project','fileset','file','top','iverilog','cygwin','vivado','standard','run','timeout','offset','end','limit','log-index','max-paths','jobs','name','dir','part','sim-top','target-fileset','depth','save','spec','format','out','title','style','detail','boundary-layout','baseline','against','clock','query','scope','role','bit','at','at-b','from','to','signal','signals','min-width','max-width','clock-edge','kind','max-values','plan','module','actor','revision','token','evidence','reason','direction','cwd'];
+    const strings=['vio','pulse','duration','device','ltx','ila','position','wait','layout','focus','before','after','workspace','config','project','fileset','file','top','iverilog','cygwin','vivado','standard','run','timeout','offset','end','limit','log-index','max-paths','jobs','name','dir','part','sim-top','target-fileset','depth','save','spec','format','out','title','style','detail','boundary-layout','baseline','against','clock','query','scope','role','bit','at','at-b','from','to','signal','signals','min-width','max-width','clock-edge','kind','max-values','plan','module','actor','revision','token','evidence','reason','direction','cwd'];
     const options=Object.fromEntries(strings.map(name=>[name,{type:'string'}]));
     for(const name of ['help','version','verify','json','write','check','fold-ports','force','bitstream']) options[name]={type:'boolean'};
     for(const name of ['note','note-layout','body','topic','expect','engine','browser']) options[name]={type:'string'};
     for(const name of ['severity','vlnv','target','language','anchor','testbench','check-line']) options[name]={type:'string'};
-    options.set={type:'string',multiple:true};
+    options.set={type:'string',multiple:true}; options.trigger={type:'string',multiple:true}; options['trigger-mode']={type:'string'};
     options.artifact={type:'string',multiple:true};
     options.copy={type:'boolean'};
     for(const name of ['seed','configuration','case-results'])options[name]={type:'string'};
@@ -127,7 +128,7 @@ function argumentsFor(argv) {
     try { parsed=parseArgs({args:argv,options,allowPositionals:true,strict:true}); }
     catch(error) { fail('INVALID_ARGUMENT',error.message); }
     const input={...parsed.values};
-    for(const [from,to] of [['timeout','timeoutMs'],['log-index','logIndex'],['max-paths','maxPaths'],['sim-top','simTop'],['source','sources'],['target-fileset','filesetTarget'],['clock-edge','clockEdge'],['min-width','minWidth'],['max-width','maxWidth'],['at-b','atB'],['max-values','maxValues'],['boundary-layout','boundaryLayout'],['repo-add','repoAdd'],['repo-remove','repoRemove'],['check-line','checkLine'],['artifact','artifacts']]) if(input[from]!==undefined) {input[to]=input[from]; delete input[from];}
+    for(const [from,to] of [['timeout','timeoutMs'],['log-index','logIndex'],['max-paths','maxPaths'],['sim-top','simTop'],['source','sources'],['target-fileset','filesetTarget'],['clock-edge','clockEdge'],['min-width','minWidth'],['max-width','maxWidth'],['at-b','atB'],['max-values','maxValues'],['boundary-layout','boundaryLayout'],['repo-add','repoAdd'],['repo-remove','repoRemove'],['check-line','checkLine'],['artifact','artifacts'],['trigger-mode','triggerMode']]) if(input[from]!==undefined) {input[to]=input[from]; delete input[from];}
     for(const field of ['duration','position','wait','timeoutMs','offset','end','limit','logIndex','maxPaths','jobs','depth','maxValues','revision']) if(input[field]!==undefined) {
         if(!/^\d+$/.test(input[field]) || !Number.isSafeInteger(Number(input[field]))) fail('INVALID_ARGUMENT',field+'必须为非负整数');
         input[field]=Number(input[field]);
