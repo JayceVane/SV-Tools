@@ -7,7 +7,7 @@ const { readFileSync } = require('node:fs');
 const { inspectXprText, samePath } = require('./xpr');
 const { parseProjectVersion } = require('./version');
 const { hardware, prepareHardware } = require('../agent/vivado-hardware');
-const { createVivadoHardwareSession } = require('../agent/vivado-hardware-session');
+const { createVivadoHardwareSession } = require('./hardware-session');
 const { createLayoutFiles } = require('../waveform/layout-files');
 const { createHardwareWave, pickWaveKeys } = require('./hardware-wave');
 

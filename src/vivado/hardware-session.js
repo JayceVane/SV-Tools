@@ -4,13 +4,13 @@
 // 只在首次 VIO/采集操作或后台预热时打开 Hardware Manager；之后读写、脉冲和采集只发送短 Tcl。
 const fs = require('node:fs/promises');
 const path = require('node:path');
-const { readOptions } = require('./context');
-const { fail, result } = require('./protocol');
-const { locateVivado } = require('./vivado');
-const { prepareHardware, parseReport, verifySamples } = require('./vivado-hardware');
-const { fileIdentity } = require('./vivado-inputs');
-const { directory, writeJson } = require('./storage');
-const { VivadoSession } = require('../vivado/session');
+const { readOptions } = require('../agent/context');
+const { fail, result } = require('../agent/protocol');
+const { locateVivado } = require('../agent/vivado');
+const { prepareHardware, parseReport, verifySamples } = require('../agent/vivado-hardware');
+const { fileIdentity } = require('../agent/vivado-inputs');
+const { directory, writeJson } = require('../agent/storage');
+const { VivadoSession } = require('./session');
 
 const tclHex = (name, value) => 'set ' + name + " [encoding convertfrom utf-8 [binary format H* {" + Buffer.from(String(value), 'utf8').toString('hex') + '}]]';
 
@@ -73,9 +73,9 @@ function createVivadoHardwareSession({ log = () => {}, idleMs = 10 * 60 * 1000, 
                 if (!copy) throw new Error('缺少探针文件快照');
                 await fs.writeFile(path.join(dir, 'probes.ltx'), copy[1], { flag: 'wx' });
                 const [common, capture, helpers] = await Promise.all([
-                    fs.readFile(path.join(__dirname, '../vivado/hardware-vio.tcl'), 'utf8'),
-                    fs.readFile(path.join(__dirname, '../vivado/hardware-capture.tcl'), 'utf8'),
-                    fs.readFile(path.join(__dirname, '../vivado/hardware-vio-session.tcl'), 'utf8')
+                    fs.readFile(path.join(__dirname, 'hardware-vio.tcl'), 'utf8'),
+                    fs.readFile(path.join(__dirname, 'hardware-capture.tcl'), 'utf8'),
+                    fs.readFile(path.join(__dirname, 'hardware-vio-session.tcl'), 'utf8')
                 ]);
                 await fs.writeFile(path.join(dir, 'hardware-vio.tcl'), common, 'utf8');
                 await fs.writeFile(path.join(dir, 'hardware-capture.tcl'), capture, 'utf8');

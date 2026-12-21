@@ -4,7 +4,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs/promises');
 const os = require('node:os');
 const path = require('node:path');
-const { createVivadoHardwareSession } = require('../src/agent/vivado-hardware-session');
+const { createVivadoHardwareSession } = require('../src/vivado/hardware-session');
 
 const device = 'xc7z100_0';
 const target = 'localhost:3121/xilinx_tcf/Digilent/TEST';
