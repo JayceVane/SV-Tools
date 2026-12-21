@@ -35,7 +35,7 @@ test('只预选当前实现的唯一位流及同名探针，不猜测多个候�
 async function panelFixture(t, { vios = false } = {}) {
     const {project} = await fixture(t);
     let open, receive, dispatch, pending, current = project, confirm;
-    const nodes = new Map(), commands = [], calls = [], prompts = [], waveEntries = [];
+    const nodes = new Map(), commands = [], calls = [], prompts = [], waveEntries = [], prewarmCalls = [], closeCalls = [];
     const webview = {asWebviewUri:x=>x,cspSource:'self',onDidReceiveMessage:fn=>{receive=fn;},
         postMessage:data=>dispatch({data:JSON.parse(JSON.stringify(data))})};
     const vscode = {
@@ -57,9 +57,10 @@ async function panelFixture(t, { vios = false } = {}) {
         if(action==='capture') Object.assign(data,{samples:1024,trigger:{position:options.position,probe:options.trigger?.split('=')[0]||null},vcd:'captured.vcd'});
         return {data,diagnostics:[],artifacts:[]};
     };
+    const vioSession = { run: (action, options, extra) => run(action, options, extra), prewarm: async options => { prewarmCalls.push(options); }, close: async reason => { closeCalls.push(reason); } };
     activateHardware({extensionUri:'root',subscriptions:[]},{vscode,findProjectXpr:()=>current,
         pickerToken:()=>null,ensureVivadoVersion:()=>({ok:true,binDir:'2018.3/bin'}),
-        tasks:{start:()=>({finish(){}})},incrementalAction:(_,fn)=>fn(),run,
+        tasks:{start:()=>({finish(){}})},incrementalAction:(_,fn)=>fn(),run,createVio:()=>vioSession,
         createWave:options=>{
             const entry={loaded:Promise.resolve({vars:[{path:'dut._TRIGGER'},{path:'dut.mem_test_m0/rd_valid'},{path:'dut.mem_test_m0/rd_burst_data'}]}),
                 revealed:[],messages:[],disposed:false,post:options.post,
@@ -84,13 +85,14 @@ async function panelFixture(t, { vios = false } = {}) {
         acquireVsCodeApi:()=>({postMessage:msg=>{pending=receive(msg);}})});
     await pending;
     const click=async id=>{ get(id).click(); await pending; };
-    return {get,click,calls,prompts,commands,waveEntries,dispatch,approve(){confirm='下载到 PL';},switchProject(){current='other.xpr';}};
+    return {get,click,calls,prompts,commands,waveEntries,dispatch,prewarmCalls,closeCalls,approve(){confirm='下载到 PL';},switchProject(){current='other.xpr';}};
 }
 
 test('硬件面板扫描、读取、指定触发和打开波形无需重新下载',async t=>{
-    const {click,get,calls,commands,switchProject}=await panelFixture(t);
+    const {click,get,calls,commands,switchProject,prewarmCalls}=await panelFixture(t);
     assert.equal(get('program').disabled,true);
     await click('scan');
+    assert.equal(prewarmCalls.length,0);
     assert.equal(get('device').value,'0');
     assert.equal(get('probes').disabled,false);
     await click('probes');
@@ -126,9 +128,13 @@ test('下载取消后不接触硬件，用户确认后绑定已核对的位流�
 });
 
 test('硬件面板读取、写入和脉冲 VIO，并可让 ILA 采集联动所选单比特输出',async t=>{
-    const {click,get,calls}=await panelFixture(t,{vios:true});
+    const {click,get,calls,prewarmCalls,closeCalls}=await panelFixture(t,{vios:true});
     assert.equal(get('vioDebug').hidden,true);
     await click('scan'); await click('probes');
+    assert.equal(prewarmCalls.length,1);
+    assert.equal(prewarmCalls[0].vio,undefined);
+    assert.equal(prewarmCalls[0].pulse,undefined);
+    assert.match(prewarmCalls[0].ltx,/top\.ltx$/);
     assert.equal(get('vioDebug').hidden,false);
     assert.match(get('vioProbes').textContent,/test_tag \[8\] = 0x0/);
     get('vioDuration').value='15';
@@ -154,6 +160,9 @@ test('硬件面板读取、写入和脉冲 VIO，并可让 ILA 采集联动所�
     assert.equal(message.action,'capture'); assert.equal(message.options.vio,'u_vio');
     assert.equal(message.options.pulse,'start_test'); assert.equal(message.options.duration,15);
     assert.equal(message.options.trigger,'rd_valid=R');
+    assert.equal(prewarmCalls.length,1);
+    await click('clear');
+    assert.ok(closeCalls.includes('硬件探针文件或位流选择已更改'));
 });
 
 test('采集结果在面板内加载波形查看器，自动选择触发点附近信号并转发双向消息',async t=>{

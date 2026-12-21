@@ -68,7 +68,6 @@ function triggerOptions(input) {
     if (input.triggerMode !== undefined && typeof input.triggerMode !== 'string') invalid('触发逻辑必须为 AND、OR、NAND 或 NOR');
     const mode = String(input.triggerMode ?? 'AND').trim().toUpperCase();
     if (!TRIGGER_MODES.includes(mode)) invalid('触发逻辑必须为 AND、OR、NAND 或 NOR');
-    if (!raw.length && input.triggerMode !== undefined) invalid('配置 --trigger-mode 前请先添加 --trigger 触发条件');
     const conditions = [];
     const seen = new Set();
     for (const item of raw) {
@@ -218,7 +217,11 @@ async function hardware(action, input, { runner, task } = {}) {
     const { params, inputs, copies, part, project, version } = await prepareHardware(action, options);
     const prefix = Object.entries(params).map(([key,value]) =>
         'set ' + key + ' [encoding convertfrom utf-8 [binary format H* {' + Buffer.from(String(value)).toString('hex') + '}]]').join('\n');
-    const script = prefix + '\n' + await fs.readFile(path.join(__dirname, '../vivado/hardware.tcl'), 'utf8');
+    const [common, capture] = await Promise.all([
+        fs.readFile(path.join(__dirname, '../vivado/hardware-vio.tcl'), 'utf8'),
+        fs.readFile(path.join(__dirname, '../vivado/hardware-capture.tcl'), 'utf8')
+    ]);
+    const script = prefix + '\n' + common + '\n' + capture + '\n' + await fs.readFile(path.join(__dirname, '../vivado/hardware.tcl'), 'utf8');
     const { runDirectory, summary, stdout, logs } = await execute(options, script, {
         task, runner, timeoutMs: options.timeoutMs || params.waitMs + params.duration + 120000,
         prepare: dir => Promise.all(copies.map(([file,bytes]) => fs.writeFile(path.join(dir,file),bytes,{ flag:'wx' })))

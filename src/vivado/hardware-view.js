@@ -7,6 +7,7 @@ const { readFileSync } = require('node:fs');
 const { inspectXprText, samePath } = require('./xpr');
 const { parseProjectVersion } = require('./version');
 const { hardware, prepareHardware } = require('../agent/vivado-hardware');
+const { createVivadoHardwareSession } = require('../agent/vivado-hardware-session');
 const { createLayoutFiles } = require('../waveform/layout-files');
 const { createHardwareWave, pickWaveKeys } = require('./hardware-wave');
 
@@ -49,7 +50,7 @@ function html(vscode, webview, root) {
 }
 
 function activateHardware(context, { vscode, findProjectXpr, ensureVivadoVersion, incrementalAction,
-    tasks, pickerToken, run = hardware, createWave = createHardwareWave }) {
+    tasks, pickerToken, run = hardware, createWave = createHardwareWave, createVio = createVivadoHardwareSession }) {
     let active;
     const command = vscode.commands.registerCommand('svtools.vivado.hardware', async node => {
         try {
@@ -64,6 +65,10 @@ function activateHardware(context, { vscode, findProjectXpr, ensureVivadoVersion
             const panel = vscode.window.createWebviewPanel('svtoolsVivadoHardware', 'Vivado · 硬件调试', vscode.ViewColumn.Active,
                 { enableScripts:true, retainContextWhenHidden:true, localResourceRoots:[root] });
             active = { panel, project };
+            const configuration = typeof vscode.workspace.getConfiguration === 'function' ? vscode.workspace.getConfiguration('svtools.vivado') : null;
+            const persistentVio = () => !configuration || configuration.get('session', true) !== false;
+            const vioSession = createVio({ idleMs: () => Math.max(1, Number(configuration?.get('sessionIdleMinutes', 10)) || 10) * 60000 });
+            async function closeVio(reason) { try { await vioSession?.close?.(reason); } catch { /* 关闭会话失败不阻塞界面 */ } }
             let closed = false, busy = false, devices = [], binding, capture, log, wave;
             function disposeWave() {
                 const current = wave;
@@ -71,7 +76,7 @@ function activateHardware(context, { vscode, findProjectXpr, ensureVivadoVersion
                 if (!current) return;
                 try { void Promise.resolve(current.dispose?.()).catch(() => {}); } catch { /* 面板关闭时忽略清理错误 */ }
             }
-            panel.onDidDispose(() => { closed = true; disposeWave(); if (active?.panel === panel) active = null; });
+            panel.onDidDispose(() => { closed = true; disposeWave(); void closeVio('硬件面板关闭'); if (active?.panel === panel) active = null; });
             const post = message => { if (!closed) void panel.webview.postMessage(message); };
             const current = async () => {
                 if (closed || !samePath(project, await findProjectXpr())) throw new Error('工程已切换，请重新打开硬件调试');
@@ -122,6 +127,7 @@ function activateHardware(context, { vscode, findProjectXpr, ensureVivadoVersion
                         else info.ltx = choice[0].fsPath;
                     }
                     disposeWave();
+                    await closeVio('硬件探针文件或位流选择已更改');
                     binding = capture = undefined;
                     post({ info, reset:true, status:'已更新文件选择，请核对目标与文件。' });
                     return;
@@ -177,7 +183,11 @@ function activateHardware(context, { vscode, findProjectXpr, ensureVivadoVersion
                     post({ reset:!preserve, clearCapture:action !== 'capture' && !vioAction, log:false, devices:action === 'scan' ? [] : undefined });
                     if (action === 'capture') { disposeWave(); capture = undefined; post({ waveHtml:'', waveLoading:true }); }
                     try {
-                        const response = await run(op, options, {task});
+                        const usePersistentSession = (vioAction || action === 'capture') && persistentVio() && typeof vioSession?.run === 'function';
+                        if (!usePersistentSession) await closeVio('切换到批处理硬件操作');
+                        const response = usePersistentSession
+                            ? await vioSession.run(op, options, {task})
+                            : await run(op, options, {task});
                         log = response.artifacts.find(a => a.kind === 'log')?.path;
                         const { data, diagnostics } = response;
                         const warning = diagnostics.map(item => item.message).join(' ');
@@ -197,6 +207,13 @@ function activateHardware(context, { vscode, findProjectXpr, ensureVivadoVersion
                             ilas:action === 'capture' || vioAction ? undefined : data.ilas, vios:data.vios,
                             samples:capture?.samples, position:capture?.trigger?.position,
                             waveLoading:action === 'capture' ? false : undefined });
+                        // 读探针、下载或批处理采集后后台预热常驻会话，首次 VIO 脉冲/内嵌采集不再等待 Vivado 启动。
+                        if (!usePersistentSession && !closed && persistentVio() && typeof vioSession?.prewarm === 'function' &&
+                            device && binding?.device === device && info.ltx) {
+                            const prewarmOptions = { project, workspace, target:device.target, device:device.device, ltx:info.ltx,
+                                vivado:options.vivado, expectedInputs:binding.inputs };
+                            void Promise.resolve(vioSession.prewarm(prewarmOptions)).catch(() => {});
+                        }
                     } catch (error) {
                         log = error.details?.artifacts?.find(a => a.kind === 'log')?.path;
                         const prefix = error.details?.downloaded ? '位流已下载，后续检查失败。' :

@@ -58,9 +58,10 @@
         <div id="empty" class="mini-empty">读取探针后配置触发条件与采样位置。</div>
         <div id="debug" hidden>
           <label class="field"><span class="field-label">调试核</span><select id="ila"></select></label>
-          <div class="grid-2 probe-row">
+          <div id="triggerRow1" class="grid-2 probe-row trigger-extra">
             <label class="field"><span class="field-label">触发探针 1</span><select id="probe"></select></label>
             <label class="field"><span class="field-label">比较值 1</span><input id="compare" required value="1" placeholder="R / 1" spellcheck="false"></label>
+            <span class="trigger-remove trigger-spacer" aria-hidden="true"></span>
           </div>
           <div id="triggerRow2" class="grid-2 probe-row trigger-extra" hidden>
             <label class="field"><span class="field-label">触发探针 2</span><select id="probe2"></select></label>

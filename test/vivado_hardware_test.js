@@ -111,13 +111,23 @@ test('多探针逻辑触发支持 AND/OR/NAND/NOR 并核对名称、组合与宽
     for(const [patch,why] of [
         [{trigger:['bus/valid=R','bus/valid=F']},/只能配置一次/],
         [{triggerMode:'XOR'},/触发逻辑/],
-        [{trigger:undefined,triggerMode:'OR'},/先添加/],
         [{trigger:['bus/valid=']},/触发格式/],
         [{trigger:['bus/valid=XXXX']},/触发格式/],
         [{triggerMode:1},/触发逻辑/],
         [{trigger:['bus/valid=R',null]},/触发格式/]
     ]) await assert.rejects(prepareHardware('capture',{...multi,...patch}),why);
     await assert.rejects(prepareHardware('probes',{...capture,triggerMode:'AND'}),/只有 capture/);
+    const immediate = await prepareHardware('capture',{...capture,trigger:undefined,triggerMode:'OR'});
+    assert.equal(immediate.params.triggerCount,0);
+    assert.equal(immediate.params.triggerMode,'OR');
+    const immediateRun = await hardware('capture',{...capture,trigger:undefined,triggerMode:'OR'},{runner:async args=>{
+        await fs.writeFile(path.join(args.runDirectory,'capture.csv'),csv);
+        await fs.writeFile(path.join(args.runDirectory,'capture.vcd'),'$enddefinitions $end\n#0\n#1\n');
+        return reply('done\n'+probes+'captured\t2\n')(args);
+    }});
+    assert.equal(immediateRun.data.samples,2);
+    assert.equal(immediateRun.data.trigger.mode,null);
+    assert.deepEqual(immediateRun.data.trigger.conditions,[]);
     const run=await hardware('capture',multi,{runner:async args=>{
         await fs.writeFile(path.join(args.runDirectory,'capture.csv'),csv);
         await fs.writeFile(path.join(args.runDirectory,'capture.vcd'),'$enddefinitions $end\n#0\n#1\n');

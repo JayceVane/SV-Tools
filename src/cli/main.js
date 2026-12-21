@@ -34,6 +34,7 @@ const help=`SV Tools headless CLI (API 1)
   vivado hw probes --project <xpr> --target <cable> --device <name> --ltx <ltx>
   vivado hw capture --project <xpr> --target <cable> --device <name> --ltx <ltx> --ila <cell>
                     [--trigger <probe=01RXF> ...] [--trigger-mode AND|OR|NAND|NOR]
+                    (omit --trigger for immediate capture; --trigger-mode is then ignored)
                     [--position <sample>] [--wait <ms>]
   vivado report timing|utilization|drc|power [--run <id>]
   vivado run [--run synth_1|impl_1] [--jobs <n>] [--bitstream]
