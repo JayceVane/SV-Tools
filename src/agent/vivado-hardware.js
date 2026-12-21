@@ -35,14 +35,39 @@ function bitHeader(bytes) {
     return { design, part, date, time, version: design.match(/;Version=([\d.]+)/)?.[1] };
 }
 
+// VIO 的十进制输入允许负数，传给 Tcl 的是规范化整数，位宽由在线探针复核。
+function vioOptions(action, input) {
+    const writes = input.set ?? [];
+    const isPulse = action === 'vio.pulse' || (action === 'capture' && input.pulse !== undefined);
+    const selected = isPulse || action === 'vio.read' || action === 'vio.write';
+    const valid = name => typeof name === 'string' && name.length > 0 && name.length <= 1024 && !/[\x00-\x1f]/.test(name);
+    if (selected ? !valid(input.vio) : input.vio !== undefined) invalid('读取、写入或脉冲须用 --vio 指定实例');
+    if (isPulse ? !valid(input.pulse) : input.pulse !== undefined || input.duration !== undefined)
+        invalid('脉冲须指定 --pulse 单比特输出名');
+    if (action === 'capture' && isPulse && !input.trigger) invalid('联动采集须配置 ILA 触发条件');
+    if (!Array.isArray(writes) || writes.length > 256 || (action === 'vio.write') !== (writes.length > 0))
+        invalid('仅 vio write 接受 --set 输出名=值，最多 256 项');
+    const args = { vioCell:input.vio || '', pulse:input.pulse || '', duration:input.duration ?? 20, writeCount:writes.length };
+    if (!Number.isSafeInteger(args.duration) || args.duration < 1 || args.duration > 10000) invalid('--duration 为 1 到 10000 毫秒');
+    const names = new Set();
+    for (const [i,pair] of writes.entries()) {
+        const match = typeof pair === 'string' && pair.match(/^([^=]+)=(0x[\da-f]+|0b[01]+|-?\d+)$/i);
+        if (!match || !valid(match[1]) || match[2].length > 260 || names.has(match[1])) invalid('VIO 写入值格式错误或重复设置同一探针');
+        names.add(match[1]);
+        args['output'+i] = match[1];
+        args['value'+i] = BigInt(match[2]).toString();
+    }
+    return args;
+}
+
 function optionsFor(action, input) {
-    if (!['scan', 'program', 'probes', 'capture'].includes(action)) invalid('请选择 scan / program / probes / capture');
+    if (!['scan', 'program', 'probes', 'capture', 'vio.list','vio.read','vio.write','vio.pulse'].includes(action)) invalid('未知硬件操作');
     if (!input.project || !/\.xpr$/i.test(input.project)) invalid('请指定 --project 工程.xpr');
     if (action !== 'scan' && (!input.target || !input.device)) invalid('先 scan，再指定完整 --target 和 --device');
     if (action === 'program' && !input.file) invalid('下载需显式指定 --file 位流.bit');
     if (action !== 'program' && input.file) invalid('仅 program 接受 --file');
     if (action === 'scan' && (input.ltx || input.target || input.device)) invalid('scan 不接收目标或探针文件');
-    if (['probes','capture'].includes(action) && !input.ltx) invalid('请指定 --ltx 探针文件');
+    if (!['program','scan'].includes(action) && !input.ltx) invalid('请指定 --ltx 探针文件');
     if (action !== 'capture' && ['ila','trigger','position','wait'].some(k => input[k] !== undefined))
         invalid('只有 capture 能设置 ILA 和触发参数');
     if (action === 'capture' && !input.ila) invalid('请用 --ila 指定探针列表中的实例名');
@@ -53,7 +78,7 @@ function optionsFor(action, input) {
         invalid('触发位置需为非负整数，--wait 范围为 100 到 600000 毫秒');
     const match = input.trigger?.match(/^([^=]+)=([01RFX]+)$/i);
     if (input.trigger !== undefined && (!match || /^x+$/i.test(match[2]))) invalid('触发格式为 探针名=二进制值，可用 R/F 表示边沿、X 表示忽略位');
-    return { action, targetName: target, deviceName: device, cell: ila, position, waitMs: wait,
+    return { ...vioOptions(action,input), action, targetName: target, deviceName: device, cell: ila, position, waitMs: wait,
         trigger: match?.[1] || '', compare: match?.[2].toUpperCase() || '', hasLtx: input.ltx ? 1 : 0 };
 }
 
@@ -92,10 +117,16 @@ async function prepareHardware(action, options) {
             let groups;
             try { groups = JSON.parse(bytes.toString('utf8').replace(/^\uFEFF/, '')).ltx_root.ltx_data; }
             catch { invalid('需要 Vivado 的 JSON 格式 LTX'); }
-            info.cores = groups.filter(g => g.active !== false).flatMap(g => g.debug_cores || [])
-                .filter(c => /^ILA(?:_|$)/.test(c.type)).map(c => ({ name: c.name, uuid: c.uuid }));
-            if (!info.cores.length || (params.cell && !info.cores.some(c => c.name === params.cell)))
-                invalid('LTX 中未找到所需的 ILA 实例');
+            const cores = groups.filter(g => g.active !== false).flatMap(g => g.debug_cores || []);
+            const select = type => cores.filter(c => c.type === type || c.type?.startsWith(type + '_'))
+                .map(c => ({ name:c.name, uuid:c.uuid }));
+            info.cores = select('ILA');
+            info.vios = select('VIO');
+            if ((!info.cores.length && !info.vios.length) || (params.cell && !info.cores.some(c => c.name === params.cell)))
+                invalid('LTX 中未找到所需的调试核');
+            if ((action.startsWith('vio.') && !info.vios.length) ||
+                (params.vioCell && info.vios.filter(c => c.name === params.vioCell).length !== 1))
+                invalid('LTX 中未找到唯一的指定 VIO 实例');
         }
         if (options.expectedInputs && info.sha256 !== options.expectedInputs[key]?.sha256)
             fail('CONTEXT_CHANGED', '所选硬件文件已更改，请重新确认', {file}, 4);
@@ -107,7 +138,7 @@ async function prepareHardware(action, options) {
 
 function parseReport(text, part) {
     const devices = [], ilas = [];
-    const report = { devices, ilas };
+    const report = { devices, ilas, vios:[], changes:[] };
     for (const line of text.trimEnd().split(/\r?\n/)) {
         const [kind, a, b, c, d] = line.split('\t');
         switch (kind) {
@@ -118,6 +149,12 @@ function parseReport(text, part) {
         case 'done': report.done = true; break;
         case 'ila': ilas.push({ name:a, depth:Number(b), probes:[] }); break;
         case 'probe': ilas.at(-1).probes.push({ name:a, width:Number(b) }); break;
+        case 'vio': report.vios.push({name:a, probes:[]}); break;
+        case 'vioProbe': report.vios.at(-1).probes.push({name:a,direction:b,width:Number(c),value:d}); break;
+        case 'change': report.changes.push({name:a,before:b,requested:c,readback:d}); break;
+        case 'pulseHigh': report.pulseHigh = a; break;
+        case 'restored': report.restored = a; break;
+        case 'armed': report.armed = true; break;
         case 'captured': report.depth = Number(a); break;
         case 'complete': report.complete = true; break;
         }
@@ -154,7 +191,7 @@ async function hardware(action, input, { runner, task } = {}) {
         'set ' + key + ' [encoding convertfrom utf-8 [binary format H* {' + Buffer.from(String(value)).toString('hex') + '}]]').join('\n');
     const script = prefix + '\n' + await fs.readFile(path.join(__dirname, '../vivado/hardware.tcl'), 'utf8');
     const { runDirectory, summary, stdout, logs } = await execute(options, script, {
-        task, runner, timeoutMs: options.timeoutMs || params.waitMs + 120000,
+        task, runner, timeoutMs: options.timeoutMs || params.waitMs + params.duration + 120000,
         prepare: dir => Promise.all(copies.map(([file,bytes]) => fs.writeFile(path.join(dir,file),bytes,{ flag:'wx' })))
     });
     const raw = await fs.readFile(path.join(runDirectory,'hardware.tsv'),'utf8').catch(() => '');
@@ -164,6 +201,11 @@ async function hardware(action, input, { runner, task } = {}) {
     const diagnostics = [];
     const operation = 'vivado.hw.' + action;
     const record = path.join(runDirectory, 'hardware.json');
+    if (params.vioCell) {
+        data.vio = { cell:params.vioCell };
+        if (options.set?.length) data.vio.set = options.set;
+        if (options.pulse) { data.vio.pulse = options.pulse; data.vio.durationMs = params.duration; }
+    }
     if (action === 'capture') data.trigger = { ila:params.cell, probe:params.trigger || null,
         compare:params.compare || null, position:params.position, waitMs:params.waitMs };
     try {
@@ -176,6 +218,17 @@ async function hardware(action, input, { runner, task } = {}) {
         if (inputs.ltx) {
             const missing = inputs.ltx.cores.filter(c => !report.ilas.some(i => i.name === c.name && i.probes.length));
             data.missingIlas = missing.map(c => c.name);
+            data.missingVios = inputs.ltx.vios.filter(c => !report.vios.some(v => v.name === c.name && v.probes.length)).map(c => c.name);
+            if (data.missingVios.length) {
+                const message = '板上未识别 VIO ' + data.missingVios.join(', ') + '，请核对时钟与同版 LTX';
+                if (['vio.list','probes'].includes(action) || data.missingVios.includes(params.vioCell))
+                    fail('VIVADO_SCRIPT_FAILED',message);
+                diagnostics.push({severity:'warning',code:'VIO_MISSING',message});
+            }
+            if (report.changes.length !== params.writeCount || report.changes.some((item,i) =>
+                item.name !== params['output'+i] || item.readback !== item.requested) ||
+                (params.pulse && (report.pulseHigh !== params.pulse || report.restored !== params.pulse ||
+                    (action === 'capture' && !report.armed)))) fail('VIVADO_RESULT_INVALID','VIO 写入或脉冲缺少回读证据');
             if (missing.length) {
                 const message = '未识别 ILA ' + data.missingIlas.join(', ') + '，请核对时钟、复位、BSCAN 和同版 LTX';
                 if (action === 'probes' || (action === 'capture' && data.missingIlas.includes(params.cell)))

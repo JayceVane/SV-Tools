@@ -8,7 +8,95 @@ proc record {args} {
     flush $report
 }
 
-proc capture {core} {
+# Read back the physical VIO outputs before staging any changes. No pattern matching
+# on user-supplied object names and no writes until the entire batch is validated.
+proc vio_hex {value} {
+    set value [string tolower $value]
+    regsub {^0x} $value {} value
+    if {![regexp {^[0-9a-f]+$} $value]} {error "Unknown VIO value: $value"}
+    set value [string trimleft $value 0]
+    if {$value eq ""} {return 0}
+    return $value
+}
+
+proc vio_direction {p} {
+    if {[lsearch -exact [list_property $p] OUTPUT_VALUE] >= 0} {return OUT}
+    return IN
+}
+
+proc vio_output {core name} {
+    set found {}
+    foreach p [get_hw_probes -quiet -of_objects $core] {
+        if {[get_property NAME $p] eq $name} {lappend found $p}
+    }
+    if {[llength $found] != 1} {error "VIO output not found or ambiguous: $name"}
+    set p [lindex $found 0]
+    if {[vio_direction $p] ne "OUT"} {error "Read-only VIO input: $name"}
+    return $p
+}
+
+proc vio_stage {core} {
+    global writeCount
+    set batch {}
+    for {set i 0} {$i < $writeCount} {incr i} {
+        set name [set ::output$i]
+        set n [set ::value$i]
+        set p [vio_output $core $name]
+        set w [get_property WIDTH $p]
+        if {$n < -(1 << ($w-1)) || $n >= (1 << $w)} {error "VIO value outside $w-bit range: $name"}
+        set bits [format %llx [expr {$n & ((1 << $w) - 1)}]]
+        lappend batch [list $p $name [vio_hex [get_property OUTPUT_VALUE $p]] $bits]
+    }
+    set outputs {}
+    foreach entry $batch {
+        lassign $entry p name before bits
+        set_property OUTPUT_VALUE $bits $p
+        lappend outputs $p
+    }
+    commit_hw_vio $outputs
+    refresh_hw_vio -update_output_values $core
+    foreach entry $batch {
+        lassign $entry p name before bits
+        set actual [vio_hex [get_property OUTPUT_VALUE $p]]
+        record change $name $before $bits $actual
+        if {$actual ne $bits} {error "VIO readback mismatch: $name"}
+    }
+}
+
+proc vio_drive {core p value} {
+    set_property OUTPUT_VALUE $value $p
+    commit_hw_vio $p
+    refresh_hw_vio -update_output_values $core
+    if {[vio_hex [get_property OUTPUT_VALUE $p]] ne $value} {error "VIO pulse readback mismatch"}
+}
+
+proc vio_pulse {core p} {
+    global pulse duration
+    set failed [catch {
+        vio_drive $core $p 1
+        record pulseHigh $pulse
+        after $duration
+    } why]
+    if {[catch {vio_drive $core $p 0} restoreError]} {
+        error "Cannot confirm VIO output returned low: $pulse ($restoreError)"
+    }
+    record restored $pulse
+    if {$failed} {error $why}
+}
+
+proc vio_report {cores} {
+    foreach core $cores {
+        refresh_hw_vio -update_output_values $core
+        record vio [get_property CELL_NAME $core]
+        foreach p [get_hw_probes -quiet -of_objects $core] {
+            set dir [vio_direction $p]
+            set field [expr {$dir eq "IN" ? "INPUT_VALUE" : "OUTPUT_VALUE"}]
+            record vioProbe [get_property NAME $p] $dir [get_property WIDTH $p] [vio_hex [get_property $field $p]]
+        }
+    }
+}
+
+proc capture {core vio output} {
     global trigger compare position waitMs
     set depth [get_property CONTROL.DATA_DEPTH $core]
     if {$position >= $depth} {error "Trigger position outside ILA depth $depth"}
@@ -28,6 +116,11 @@ proc capture {core} {
         set_property TRIGGER_COMPARE_VALUE "eq[string length $compare]'b$compare" $matched
         run_hw_ila $core
     }
+    record armed
+    if {$output ne "" && [catch {vio_pulse $vio $output} cause]} {
+        catch {stop_hw_ila $core}
+        error $cause
+    }
     if {[catch {wait_on_hw_ila -timeout [expr {$waitMs / 60000.0}] $core} why]} {
         catch {stop_hw_ila $core}
         error "ILA wait failed: $why"
@@ -39,7 +132,7 @@ proc capture {core} {
 }
 
 proc operate {target device} {
-    global action part hasLtx cell
+    global action part hasLtx cell vioCell pulse
     set actual [get_property PART $device]
     record device $target $device $actual [get_property IDCODE_HEX $device]
     if {$action eq "scan"} {return}
@@ -67,10 +160,31 @@ proc operate {target device} {
         }
         if {$name eq $cell} {lappend selected $core}
     }
+    set vios [get_hw_vios -quiet -of_objects $device]
+    set vio {}
+    set output {}
+    if {$vioCell ne ""} {
+        set matches {}
+        foreach v $vios {
+            if {[get_property CELL_NAME $v] eq $vioCell} {lappend matches $v}
+        }
+        if {[llength $matches] != 1} {error "VIO not found or ambiguous: $vioCell"}
+        set vio [lindex $matches 0]
+        refresh_hw_vio -update_output_values $vio
+        if {$pulse ne ""} {
+            set output [vio_output $vio $pulse]
+            if {[get_property WIDTH $output] != 1 || [vio_hex [get_property OUTPUT_VALUE $output]] ne "0"} {
+                error "Pulse requires a single-bit output currently low: $pulse"
+            }
+        }
+        if {$action eq "vio.write"} {vio_stage $vio}
+        if {$action eq "vio.pulse"} {vio_pulse $vio $output}
+    }
     if {$action eq "capture"} {
         if {[llength $selected] != 1} {error "ILA not found or ambiguous: $cell. Check debug hub clock, reset, BSCAN and LTX"}
-        capture [lindex $selected 0]
+        capture [lindex $selected 0] $vio $output
     }
+    vio_report $vios
 }
 
 proc hardware {} {

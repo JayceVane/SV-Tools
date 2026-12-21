@@ -36,6 +36,9 @@ const help=`SV Tools headless CLI (API 1)
                     [--trigger <probe=01RXF>] [--position <sample>] [--wait <ms>]
   vivado report timing|utilization|drc|power [--run <id>]
   vivado run [--run synth_1|impl_1] [--jobs <n>] [--bitstream]
+                    [--vio <cell> --pulse <output> [--duration <ms>]]
+  vivado hw vio list|read|write|pulse --project <xpr> --target <cable> --device <name> --ltx <ltx>
+                    [--vio <cell>] [--set <output=value> ...] [--pulse <output> --duration <ms>]
   vivado tcl --file <script> [--cwd <dir>]
   vivado overview
   vivado messages [--run <id>] [--severity error|critical-warning|warning|info|status] [--query <text>]
@@ -106,11 +109,12 @@ Output:  JSON on stdout; --help and --version return text.
 Node.js >=22. The existing Rust formatter CLI remains available in bin/.
 `;
 function argumentsFor(argv) {
-    const strings=['device','ltx','ila','trigger','position','wait','layout','focus','before','after','workspace','config','project','fileset','file','top','iverilog','cygwin','vivado','standard','run','timeout','offset','end','limit','log-index','max-paths','jobs','name','dir','part','sim-top','target-fileset','depth','save','spec','format','out','title','style','detail','boundary-layout','baseline','against','clock','query','scope','role','bit','at','at-b','from','to','signal','signals','min-width','max-width','clock-edge','kind','max-values','plan','module','actor','revision','token','evidence','reason','direction','cwd'];
+    const strings=['vio','pulse','duration','device','ltx','ila','trigger','position','wait','layout','focus','before','after','workspace','config','project','fileset','file','top','iverilog','cygwin','vivado','standard','run','timeout','offset','end','limit','log-index','max-paths','jobs','name','dir','part','sim-top','target-fileset','depth','save','spec','format','out','title','style','detail','boundary-layout','baseline','against','clock','query','scope','role','bit','at','at-b','from','to','signal','signals','min-width','max-width','clock-edge','kind','max-values','plan','module','actor','revision','token','evidence','reason','direction','cwd'];
     const options=Object.fromEntries(strings.map(name=>[name,{type:'string'}]));
     for(const name of ['help','version','verify','json','write','check','fold-ports','force','bitstream']) options[name]={type:'boolean'};
     for(const name of ['note','note-layout','body','topic','expect','engine','browser']) options[name]={type:'string'};
     for(const name of ['severity','vlnv','target','language','anchor','testbench','check-line']) options[name]={type:'string'};
+    options.set={type:'string',multiple:true};
     options.artifact={type:'string',multiple:true};
     options.copy={type:'boolean'};
     for(const name of ['seed','configuration','case-results'])options[name]={type:'string'};
@@ -124,7 +128,7 @@ function argumentsFor(argv) {
     catch(error) { fail('INVALID_ARGUMENT',error.message); }
     const input={...parsed.values};
     for(const [from,to] of [['timeout','timeoutMs'],['log-index','logIndex'],['max-paths','maxPaths'],['sim-top','simTop'],['source','sources'],['target-fileset','filesetTarget'],['clock-edge','clockEdge'],['min-width','minWidth'],['max-width','maxWidth'],['at-b','atB'],['max-values','maxValues'],['boundary-layout','boundaryLayout'],['repo-add','repoAdd'],['repo-remove','repoRemove'],['check-line','checkLine'],['artifact','artifacts']]) if(input[from]!==undefined) {input[to]=input[from]; delete input[from];}
-    for(const field of ['position','wait','timeoutMs','offset','end','limit','logIndex','maxPaths','jobs','depth','maxValues','revision']) if(input[field]!==undefined) {
+    for(const field of ['duration','position','wait','timeoutMs','offset','end','limit','logIndex','maxPaths','jobs','depth','maxValues','revision']) if(input[field]!==undefined) {
         if(!/^\d+$/.test(input[field]) || !Number.isSafeInteger(Number(input[field]))) fail('INVALID_ARGUMENT',field+'必须为非负整数');
         input[field]=Number(input[field]);
     }
@@ -144,7 +148,10 @@ async function run(argv) {
         if(input.help || !positionals.length && !input.version) return {text:help,exitCode:0};
         if(input.version) return {text:require('../../package.json').version+' (headless API 1)\n',exitCode:0};
         const [command,action,id,...extra]=positionals; let output;
-        if(extra.length) fail('INVALID_ARGUMENT','位置参数过多');
+        const vio = command==='vivado' && action==='hw' && id==='vio';
+        if(extra.length !== (vio ? 1 : 0)) fail('INVALID_ARGUMENT','请核对命令参数，vio 需要 list/read/write/pulse');
+        if(!(vio || command==='vivado' && action==='hw' && id==='capture') &&
+            ['set','vio','pulse','duration'].some(k=>input[k]!==undefined)) fail('INVALID_ARGUMENT','VIO 参数仅限硬件调试');
         if((command!=='wave' || action!=='export') && ['focus','before','after','layout','verify'].some(key=>input[key]!==undefined))
             fail('INVALID_ARGUMENT','局部波形参数仅适用于 wave export');
         if(command!=='format' && (input.write || input.check)) fail('INVALID_ARGUMENT','--write与--check仅用于format');
@@ -160,8 +167,10 @@ async function run(argv) {
         else if(command==='project' && action==='set-constraint-target' && !id) output=await vivado.setConstraintTarget(input);
         else if(command==='format' && !action) output=await services.format(input);
         else if(command==='vivado' && action==='hw') {
-            operation='vivado.hw.'+id;
-            output=await require('../agent/vivado-hardware').hardware(id,input);
+            const method=vio ? 'vio.'+extra[0] : id;
+            if(!vio && id?.includes('.')) fail('INVALID_ARGUMENT','请使用 vivado hw vio 子命令');
+            operation='vivado.hw.'+method;
+            output=await require('../agent/vivado-hardware').hardware(method,input);
         }
         else if(command==='vivado' && action==='status' && !id) output=await vivado.status(input);
         else if(command==='vivado' && action==='report' && ['timing','utilization','drc','power'].includes(id)) output=await vivado.report({...input,kind:id});

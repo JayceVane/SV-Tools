@@ -29,6 +29,7 @@ const capabilities = ['doctor','project.list','project.inspect','project.create'
     'design.export','note.add','note.list','note.get','note.update','note.reanchor','note.search','note.check','note.export','struct.parse','design.lower',
     'review.validate','review.list','review.check','review.pin',
     'vivado.hw.scan','vivado.hw.program','vivado.hw.probes','vivado.hw.capture',
+    'vivado.hw.vio.list','vivado.hw.vio.read','vivado.hw.vio.write','vivado.hw.vio.pulse',
     ...require('./vivado-assets').capabilities];
 async function locateIverilog(options) {
     const executable = process.platform === 'win32' ? 'iverilog.exe' : 'iverilog';
