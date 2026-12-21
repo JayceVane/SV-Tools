@@ -61,8 +61,22 @@ function html(vscode, webview, root) {
 <label>触发位置<input type="number" id="position" required min="0" value="0"></label>
 <label>等待毫秒<input type="number" id="wait" required min="100" max="600000" value="10000"></label>
 </div>
+<label class="row">采集前脉冲<select id="capturePulse"></select></label>
 <div id="hint"></div>
 <div class="actions"><button id="capture">开始采集</button><span id="count"></span></div>
+</div></section>
+<section><h2>VIO 控制</h2>
+<div id="vioEmpty">读取带 VIO 的探针文件后，可在这里读取、写入或脉冲输出。</div>
+<div id="vioDebug" hidden>
+<label class="row">VIO 核<select id="vio"></select></label>
+<div id="vioProbes"></div>
+<div class="settings">
+<label>输出探针<select id="vioOutput"></select></label>
+<label>写入值<input id="vioValue" required pattern="(0[xX][0-9a-fA-F]+|0[bB][01]+|-?[0-9]+)" value="0" placeholder="例如 0xA5 或 1"></label>
+<label>脉冲毫秒<input type="number" id="vioDuration" required min="1" max="10000" value="20"></label>
+</div>
+<div id="vioHint"></div>
+<div class="actions"><button id="vioRead">读取 VIO</button><button id="vioWrite">写入输出</button><button id="vioPulse">脉冲输出</button><span id="vioCount"></span></div>
 </div></section>
 <section id="artifacts" hidden><h2>本次采集</h2><div id="facts"></div>
 <div class="actions"><button id="wave">打开波形</button><button id="csv">查看 CSV</button><button id="record">采集记录</button></div>
@@ -117,7 +131,10 @@ function activateHardware(context, { vscode, findProjectXpr, ensureVivadoVersion
                     post({ info, reset:true, status:'已更新文件选择，请核对目标与文件。' });
                     return;
                 }
-                if (!['scan','program','probes','capture'].includes(action)) return;
+                const operations = { vioRead:'vio.read', vioWrite:'vio.write', vioPulse:'vio.pulse' };
+                if (!['scan','program','probes','capture','vioRead','vioWrite','vioPulse'].includes(action)) return;
+                const op = operations[action] || action;
+                const vioAction = op.startsWith('vio.');
                 if (vscode.workspace.isTrusted === false) throw new Error('请先信任此工作区');
                 const device = devices[message.device];
                 if (action !== 'scan' && !device?.compatible) throw new Error('请先选取与工程匹配的板卡');
@@ -127,6 +144,14 @@ function activateHardware(context, { vscode, findProjectXpr, ensureVivadoVersion
                     if (!binding || binding.device !== device) throw new Error('请先读取当前板卡的探针');
                     Object.assign(options, { ila:message.ila, trigger:message.trigger, position:message.position, wait:message.wait,
                         expectedInputs:binding.inputs });
+                    if (message.pulse) Object.assign(options, { vio:message.vio, pulse:message.pulse, duration:message.duration });
+                }
+                if (vioAction) {
+                    if (!info.ltx) throw new Error('请先选择带 VIO 的 LTX 文件');
+                    options.vio = message.vio;
+                    if (binding?.device === device) options.expectedInputs = binding.inputs;
+                    if (op === 'vio.write') options.set = message.set;
+                    if (op === 'vio.pulse') Object.assign(options, { pulse:message.pulse, duration:message.duration });
                 }
                 const result = await incrementalAction('硬件调试', async () => {
                     const token = pickerToken();
@@ -146,26 +171,32 @@ function activateHardware(context, { vscode, findProjectXpr, ensureVivadoVersion
                     if (token?.isCancellationRequested) return;
                     const task = tasks.start('vivado-hardware');
                     const cancel = token?.onCancellationRequested(() => task.cancel('用户停止硬件调试'));
-                    capture = log = undefined;
-                    if (action !== 'capture') binding = undefined;
+                    const preserve = ['capture','vioRead','vioWrite','vioPulse'].includes(action);
+                    if (!vioAction) capture = undefined;
+                    log = undefined;
+                    if (!preserve) binding = undefined;
                     if (action === 'scan') devices = [];
-                    post({ reset:action !== 'capture', clearCapture:true, log:false, devices:action === 'scan' ? [] : undefined });
+                    post({ reset:!preserve, clearCapture:action !== 'capture' && !vioAction, log:false, devices:action === 'scan' ? [] : undefined });
                     try {
-                        const response = await run(action, options, {task});
+                        const response = await run(op, options, {task});
                         log = response.artifacts.find(a => a.kind === 'log')?.path;
                         const { data, diagnostics } = response;
                         const warning = diagnostics.map(item => item.message).join(' ');
                         if (action === 'scan') devices = data.devices;
-                        if (data.ilas.length) binding = { device, inputs:data.inputs };
+                        if (data.ilas.length || data.vios.length) binding = { device, inputs:data.inputs };
                         if (action === 'capture') capture = data;
                         const status = {
                             scan:devices.length ? '找到 ' + devices.length + ' 个器件，请核对线缆与器件。' : '未发现器件，请检查连接和供电。',
                             program:'下载完成，DONE = 1。' + warning,
-                            probes:'已读取 ' + data.ilas.length + ' 个 ILA。',
-                            capture:'已采集 ' + data.samples + ' 点。'
+                            probes:'已读取 ' + data.ilas.length + ' 个 ILA、' + data.vios.length + ' 个 VIO。',
+                            capture:'已采集 ' + data.samples + ' 点。' + warning,
+                            vioRead:'已读取 VIO ' + data.vios.length + ' 个实例。' + warning,
+                            vioWrite:'VIO 写入完成并已回读。' + warning,
+                            vioPulse:'VIO 脉冲已发出并恢复低电平。' + warning
                         }[action];
                         post({ status, warn:!!warning, log:!!log, devices:action === 'scan' ? devices : undefined,
-                            ilas:action === 'capture' ? undefined : data.ilas, samples:capture?.samples, position:capture?.trigger.position });
+                            ilas:action === 'capture' || vioAction ? undefined : data.ilas, vios:data.vios,
+                            samples:capture?.samples, position:capture?.trigger?.position });
                     } catch (error) {
                         log = error.details?.artifacts?.find(a => a.kind === 'log')?.path;
                         const prefix = error.details?.downloaded ? '位流已下载，后续检查失败。' :

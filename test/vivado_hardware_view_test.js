@@ -32,7 +32,7 @@ test('只预选当前实现的唯一位流及同名探针，不猜测多个候�
 });
 
 // 执行真实页面脚本与扩展消息处理，仅替换 DOM、VS Code 和 Vivado 运行边界。
-async function panelFixture(t) {
+async function panelFixture(t, { vios = false } = {}) {
     const {project} = await fixture(t);
     let open, receive, dispatch, pending, current = project, confirm;
     const nodes = new Map(), commands = [], calls = [], prompts = [];
@@ -47,8 +47,12 @@ async function panelFixture(t) {
     };
     const run = async (action,options)=>{
         calls.push({action,options});
+        const vioProbes=[{name:'test_tag',direction:'OUT',width:8,value:'0'},
+            {name:'start_test',direction:'OUT',width:1,value:'0'},{name:'tag_echo',direction:'IN',width:8,value:'0'}]
+            .map(p => action==='vio.write' && p.name==='test_tag' ? {...p,value:'a5'} : {...p});
         const data = {devices:[{device:'xc7z100_0',target:'cable',idcode:'1',compatible:true}],
             ilas:action==='scan'?[]:[{name:'debug',depth:1024,probes:[{name:'rd_valid',width:1}]}],
+            vios:action==='scan'?[]:vios?[{name:'u_vio',probes:vioProbes}]:[],
             inputs:{ltx:{sha256:'expected'}}};
         if(action==='capture') Object.assign(data,{samples:1024,trigger:{position:options.position},vcd:'captured.vcd'});
         return {data,diagnostics:[],artifacts:[]};
@@ -108,4 +112,35 @@ test('下载取消后不接触硬件，用户确认后绑定已核对的位流�
     await click('clear');
     assert.equal(get('debug').hidden,true);
     assert.equal(get('probes').disabled,true);
+});
+
+test('硬件面板读取、写入和脉冲 VIO，并可让 ILA 采集联动所选单比特输出',async t=>{
+    const {click,get,calls}=await panelFixture(t,{vios:true});
+    assert.equal(get('vioDebug').hidden,true);
+    await click('scan'); await click('probes');
+    assert.equal(get('vioDebug').hidden,false);
+    assert.match(get('vioProbes').textContent,/test_tag \[8\] = 0x0/);
+    get('vioDuration').value='15';
+    get('vioOutput').value='test_tag'; get('vioValue').value='0xA5'; get('vioValue').input();
+    await click('vioWrite');
+    let message=calls.at(-1);
+    assert.equal(message.action,'vio.write');
+    assert.equal(message.options.vio,'u_vio');
+    assert.equal(message.options.set.length,1);
+    assert.equal(message.options.set[0],'test_tag=0xA5');
+    assert.equal(message.options.expectedInputs.ltx.sha256,'expected');
+    assert.match(get('vioProbes').textContent,/test_tag \[8\] = 0xa5/);
+    get('vioOutput').value='start_test';
+    await click('vioPulse');
+    message=calls.at(-1);
+    assert.equal(message.action,'vio.pulse'); assert.equal(message.options.pulse,'start_test'); assert.equal(message.options.duration,15);
+    await click('vioRead');
+    assert.equal(calls.at(-1).action,'vio.read');
+    get('capturePulse').value='1';
+    get('probe').value='rd_valid'; get('probe').change(); get('compare').value='R'; get('position').value='128';
+    await click('capture');
+    message=calls.at(-1);
+    assert.equal(message.action,'capture'); assert.equal(message.options.vio,'u_vio');
+    assert.equal(message.options.pulse,'start_test'); assert.equal(message.options.duration,15);
+    assert.equal(message.options.trigger,'rd_valid=R');
 });

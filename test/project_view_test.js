@@ -156,7 +156,7 @@ test('Vivado 流程和工程概览入口跟随英文界面', async t => {
     await h.api.refresh();
     const actions = h.sent.at(-1).toolActions;
     assert.equal(actions.find(action => action.id === 'projectSummary').label, 'Project Overview');
-    assert.equal(actions.find(action => action.id === 'hardware').label, 'Program FPGA and Debug ILA');
+    assert.equal(actions.find(action => action.id === 'hardware').label, 'Program FPGA and Debug ILA/VIO');
     assert.equal(actions.find(action => action.id === 'implement').label, 'Implement');
 });
 test('文件视图聚合角色，实例视图区分同文件多实例，信号不会成为树节点', () => {

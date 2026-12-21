@@ -87,7 +87,7 @@
   "cfg.lintCurrentFileOnly.desc": "Lint the opened file only — fast, no diagnostics from other workspace files. Off: resolve cross-file modules (iverilog -y scan / xvlog workspace file set)",
   "cfg.tasksRetainedRuns.desc": "Keep at most this many recent task directories per kind under .svtools (stage logs and run artifacts); older ones are deleted automatically after a task finishes. 0 = never delete",
   "cmd.vivado_reports.title": "Vivado: OOC Report (Utilization & Logic Levels)",
-  "cmd.vivado_hardware.title": "Vivado: Program FPGA and Debug ILA",
+    "cmd.vivado_hardware.title": "Vivado: Program FPGA and Debug ILA/VIO",
   "cmd.vivado_summary.title": "Vivado: Project Summary (Run Status)",
   "cmd.vivado_tree_refresh.title": "Refresh Project Tree",
   "cmd.vivado_tree_addFile.title": "Add File to Project",

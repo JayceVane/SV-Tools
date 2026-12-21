@@ -16,7 +16,7 @@ const IP_ACTION = { id: 'ipManager', label: 'IP 管理…', command: 'svtools.vi
 const BD_ACTION = { id: 'blockDesign', label: 'Block Design', command: 'svtools.vivado.assets.bd', icon: 'blockDesign' };
 const CATALOG_ACTION = { id: 'ipCatalog', label: 'IP Catalog', command: 'svtools.vivado.assets.catalog', icon: 'catalog' };
 const SUMMARY_ACTION = { id: 'projectSummary', label: '工程概览', command: 'svtools.vivado.summary', icon: 'report', group: 'overview' };
-const HARDWARE_ACTION = { id: 'hardware', label: 'FPGA 下载与 ILA 调试', command: 'svtools.vivado.hardware', icon: 'hardware', group: 'overview' };
+const HARDWARE_ACTION = { id: 'hardware', label: 'FPGA 下载与 ILA/VIO 调试', command: 'svtools.vivado.hardware', icon: 'hardware', group: 'overview' };
 const ASSET_ACTIONS = [IP_ACTION, BD_ACTION, CATALOG_ACTION, SUMMARY_ACTION, HARDWARE_ACTION];
 const REMOVE_VIVADO_FILE = { id: 'removeFile', label: '移出工程' };
 const RUN_ACTIONS = [
@@ -27,7 +27,7 @@ const RUN_ACTIONS = [
 ];
 const TOOL_ACTIONS = [SUMMARY_ACTION, HARDWARE_ACTION, ...RUN_ACTIONS, ...[BD_ACTION, CATALOG_ACTION].map(action => ({ ...action, group: 'assets' }))];
 const ENGLISH_TOOL_LABELS = {
-    projectSummary: 'Project Overview', hardware: 'Program FPGA and Debug ILA', synthesize: 'Synthesize', implement: 'Implement', bitstream: 'Bitstream',
+projectSummary: 'Project Overview', hardware: 'Program FPGA and Debug ILA/VIO', synthesize: 'Synthesize', implement: 'Implement', bitstream: 'Bitstream',
     stop: 'Stop'
 };
 /**
