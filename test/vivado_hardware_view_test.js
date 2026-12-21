@@ -35,7 +35,7 @@ test('只预选当前实现的唯一位流及同名探针，不猜测多个候�
 async function panelFixture(t, { vios = false } = {}) {
     const {project} = await fixture(t);
     let open, receive, dispatch, pending, current = project, confirm;
-    const nodes = new Map(), commands = [], calls = [], prompts = [];
+    const nodes = new Map(), commands = [], calls = [], prompts = [], waveEntries = [];
     const webview = {asWebviewUri:x=>x,cspSource:'self',onDidReceiveMessage:fn=>{receive=fn;},
         postMessage:data=>dispatch({data:JSON.parse(JSON.stringify(data))})};
     const vscode = {
@@ -54,26 +54,37 @@ async function panelFixture(t, { vios = false } = {}) {
             ilas:action==='scan'?[]:[{name:'debug',depth:1024,probes:[{name:'rd_valid',width:1}]}],
             vios:action==='scan'?[]:vios?[{name:'u_vio',probes:vioProbes}]:[],
             inputs:{ltx:{sha256:'expected'}}};
-        if(action==='capture') Object.assign(data,{samples:1024,trigger:{position:options.position},vcd:'captured.vcd'});
+        if(action==='capture') Object.assign(data,{samples:1024,trigger:{position:options.position,probe:options.trigger?.split('=')[0]||null},vcd:'captured.vcd'});
         return {data,diagnostics:[],artifacts:[]};
     };
     activateHardware({extensionUri:'root',subscriptions:[]},{vscode,findProjectXpr:()=>current,
         pickerToken:()=>null,ensureVivadoVersion:()=>({ok:true,binDir:'2018.3/bin'}),
-        tasks:{start:()=>({finish(){}})},incrementalAction:(_,fn)=>fn(),run});
+        tasks:{start:()=>({finish(){}})},incrementalAction:(_,fn)=>fn(),run,
+        createWave:options=>{
+            const entry={loaded:Promise.resolve({vars:[{path:'dut._TRIGGER'},{path:'dut.mem_test_m0/rd_valid'},{path:'dut.mem_test_m0/rd_burst_data'}]}),
+                revealed:[],messages:[],disposed:false,post:options.post,
+                reveal:async request=>{entry.revealed.push(request);},
+                emit:message=>{entry.messages.push(message);},dispose:async()=>{entry.disposed=true;}};
+            waveEntries.push(entry);
+            options.post({waveHtml:'<!doctype html><html><head><meta http-equiv="Content-Security-Policy" content="script-src \'nonce-child\'"></head><body>wave</body></html>'});
+            return entry;
+        }});
     await open();
     assert.match(webview.html,/Content-Security-Policy/);
     const element=()=>({value:'',replaceChildren(...items){this.items=items;},reportValidity(){return true;},
         addEventListener(type,fn){this[type]=fn;}});
     for(const [,id] of webview.html.matchAll(/ id="(\w+)"/g)) nodes.set(id,element());
     const get=id=>nodes.get(id);
+    const pageNonce=webview.html.match(/id="cspNonce"[^>]*>([^<]+)</)?.[1];
+    if(pageNonce) get('cspNonce').textContent=pageNonce;
     get('wait').value='10000';
     const source = await fs.readFile(path.join(__dirname,'../src/vivado/hardware-client.js'),'utf8');
-    vm.runInNewContext(source,{document:{getElementById:get,createElement:element},
+    vm.runInNewContext(source,{Blob:undefined,URL:undefined,document:{getElementById:get,createElement:element},
         window:{addEventListener:(_,fn)=>{dispatch=fn;}},
         acquireVsCodeApi:()=>({postMessage:msg=>{pending=receive(msg);}})});
     await pending;
     const click=async id=>{ get(id).click(); await pending; };
-    return {get,click,calls,prompts,commands,approve(){confirm='下载到 PL';},switchProject(){current='other.xpr';}};
+    return {get,click,calls,prompts,commands,waveEntries,dispatch,approve(){confirm='下载到 PL';},switchProject(){current='other.xpr';}};
 }
 
 test('硬件面板扫描、读取、指定触发和打开波形无需重新下载',async t=>{
@@ -143,4 +154,29 @@ test('硬件面板读取、写入和脉冲 VIO，并可让 ILA 采集联动所�
     assert.equal(message.action,'capture'); assert.equal(message.options.vio,'u_vio');
     assert.equal(message.options.pulse,'start_test'); assert.equal(message.options.duration,15);
     assert.equal(message.options.trigger,'rd_valid=R');
+});
+
+test('采集结果在面板内加载波形查看器，自动选择触发点附近信号并转发双向消息',async t=>{
+    const {click,get,waveEntries,dispatch}=await panelFixture(t);
+    await click('scan'); await click('probes');
+    get('probe').value='rd_valid'; get('probe').change(); get('compare').value='R'; get('position').value='128';
+    await click('capture');
+    assert.equal(waveEntries.length,1);
+    assert.equal(get('waveStart').hidden,true);
+    assert.equal(get('waveFrame').hidden,false);
+    assert.equal(get('waveLoading').hidden,true);
+    assert.match(get('waveFrame').srcdoc,new RegExp('nonce-'+get('cspNonce').textContent));
+    assert.ok(!get('waveFrame').srcdoc.includes('nonce-child'));
+    await new Promise(resolve=>setTimeout(resolve,0));
+    assert.deepEqual(waveEntries[0].revealed[0],{keys:['dut._TRIGGER','dut.mem_test_m0/rd_valid','dut.mem_test_m0/rd_burst_data'],at:128});
+    const posted=[]; get('waveFrame').contentWindow={postMessage:message=>posted.push(message)};
+    waveEntries[0].post({wave:{type:'init',metadata:{endTime:1024}}});
+    assert.equal(posted.at(-1).svtoolsWave.type,'init');
+    assert.equal(posted.at(-1).svtoolsWave.metadata.endTime,1024);
+    dispatch({data:{svtoolsWave:{type:'ready'}},source:get('waveFrame').contentWindow});
+    assert.deepEqual(waveEntries[0].messages.at(-1),{type:'ready'});
+    await click('capture');
+    assert.equal(waveEntries.length,2);
+    assert.equal(waveEntries[0].disposed,true);
+    assert.equal(waveEntries[1].disposed,false);
 });

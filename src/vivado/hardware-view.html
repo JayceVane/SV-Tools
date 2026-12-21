@@ -1,0 +1,147 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src blob: data:; script-src 'nonce-{{nonce}}'; style-src 'nonce-{{nonce}}'; frame-src blob:; child-src blob:;">
+<title>SV Tools · Vivado 硬件调试</title>
+<link rel="stylesheet" href="{{css}}" nonce="{{nonce}}">
+</head>
+<body>
+<span id="cspNonce" hidden>{{nonce}}</span>
+<div class="app">
+  <header class="topbar">
+    <div class="brand-mark" aria-hidden="true">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 12h3.2l2.3-7.2 4.2 14.4 2.8-10.2 2 3h4.5"/><circle cx="19.3" cy="12" r="1.6" fill="currentColor" stroke="none"/></svg>
+    </div>
+    <div class="heading">
+      <h1>Vivado 硬件调试</h1>
+      <div id="project">正在读取工程…</div>
+    </div>
+    <div class="topbar-actions">
+      <button id="toggleSidebar" class="btn subtle sm" title="折叠或展开左侧控制面板">折叠面板</button>
+      <span class="hint-badge">JTAG · ILA · VIO</span>
+      <button id="scan" class="btn primary">扫描 JTAG</button>
+    </div>
+  </header>
+  <div id="status" role="status" aria-live="polite">请扫描本机 JTAG，选择与工程匹配的板卡。</div>
+  <fieldset id="controls" class="workbench">
+    <aside class="sidebar">
+      <section class="card target-card">
+        <div class="card-head">
+          <div class="card-kicker"><span class="kicker-dot"></span>连接与下载</div>
+          <span class="card-index">01</span>
+        </div>
+        <label class="field"><span class="field-label">JTAG 目标</span><select id="device"></select></label>
+        <div class="file-row">
+          <span class="file-kind">BIT</span>
+          <div class="file-text"><span class="file-label">位流文件</span><code id="file">未选择</code></div>
+          <button id="pickBit" class="btn subtle sm">选择</button>
+        </div>
+        <div class="file-row">
+          <span class="file-kind ltx">LTX</span>
+          <div class="file-text"><span class="file-label">探针文件</span><code id="ltx">未选择</code></div>
+          <div class="file-buttons"><button id="pickLtx" class="btn subtle sm">选择</button><button id="clear" class="btn subtle sm" title="移除探针文件">移除</button></div>
+        </div>
+        <div class="action-row">
+          <button id="program" class="btn primary grow"><span class="btn-symbol">↓</span>下载到 PL</button>
+          <button id="probes" class="btn">读取探针</button>
+        </div>
+        <p class="footnote">仅通过 JTAG 配置，不写启动 Flash。下载会替换当前 PL 逻辑。</p>
+      </section>
+
+      <section class="card">
+        <div class="card-head">
+          <div class="card-kicker"><span class="kicker-dot"></span>ILA 采集</div>
+          <span id="count" class="pill"></span>
+        </div>
+        <div id="empty" class="mini-empty">读取探针后配置触发条件与采样位置。</div>
+        <div id="debug" hidden>
+          <label class="field"><span class="field-label">调试核</span><select id="ila"></select></label>
+          <div class="grid-2 probe-row">
+            <label class="field"><span class="field-label">触发探针</span><select id="probe"></select></label>
+            <label class="field"><span class="field-label">比较值</span><input id="compare" value="1" placeholder="R / 1" spellcheck="false"></label>
+          </div>
+          <div class="grid-2">
+            <label class="field"><span class="field-label">触发位置</span><div class="input-shell"><input type="number" id="position" required min="0" value="0"><span>点</span></div></label>
+            <label class="field"><span class="field-label">等待超时</span><div class="input-shell"><input type="number" id="wait" required min="100" max="600000" value="10000"><span>ms</span></div></label>
+          </div>
+          <label class="field"><span class="field-label">采集前脉冲 <em>VIO 联动</em></span><select id="capturePulse"></select></label>
+          <div id="hint" class="hint-text"></div>
+          <button id="capture" class="btn primary wide"><span class="btn-symbol">▶</span>开始采集</button>
+        </div>
+      </section>
+
+      <section class="card">
+        <div class="card-head">
+          <div class="card-kicker"><span class="kicker-dot"></span>VIO 控制</div>
+          <span id="vioCount" class="pill"></span>
+        </div>
+        <div id="vioEmpty" class="mini-empty">读取带 VIO 的探针文件后，可在此读写或发出脉冲。</div>
+        <div id="vioDebug" hidden>
+          <label class="field"><span class="field-label">VIO 核</span><select id="vio"></select></label>
+          <div id="vioProbes" class="probe-readout" aria-label="VIO 探针当前值"></div>
+          <div class="grid-2 value-row">
+            <label class="field"><span class="field-label">输出探针</span><select id="vioOutput"></select></label>
+            <label class="field"><span class="field-label">写入值</span><input id="vioValue" required pattern="(0[xX][0-9a-fA-F]+|0[bB][01]+|-?[0-9]+)" value="0" placeholder="0xA5 / -1" spellcheck="false"></label>
+          </div>
+          <div class="grid-2">
+            <label class="field"><span class="field-label">脉冲宽度</span><div class="input-shell"><input type="number" id="vioDuration" required min="1" max="10000" value="20"><span>ms</span></div></label>
+            <div class="field field-end"><button id="vioRead" class="btn">读取当前值</button></div>
+          </div>
+          <div id="vioHint" class="hint-text"></div>
+          <div class="action-row"><button id="vioWrite" class="btn wide">写入输出</button><button id="vioPulse" class="btn accent wide">脉冲输出</button></div>
+        </div>
+      </section>
+    </aside>
+
+    <main class="wave-dock">
+      <div class="wave-head">
+        <div class="wave-title">
+          <div class="wave-glyph" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M2 7h4v4h6V7h4v10h4"/><path d="M2 17h4"/><path d="M20 7h2"/></svg>
+          </div>
+          <div><h2>波形查看器</h2><div id="facts" class="wave-sub">采集完成后会在此自动加载波形</div></div>
+        </div>
+        <div id="artifacts" class="wave-actions" hidden>
+          <button id="wave" class="btn subtle sm" title="在独立编辑器标签打开 VCD">独立窗口 ↗</button>
+          <button id="csv" class="btn subtle sm">CSV</button>
+          <button id="record" class="btn subtle sm">记录</button>
+        </div>
+      </div>
+      <div class="wave-stage">
+        <div id="waveStart" class="wave-empty">
+          <div class="empty-wave" aria-hidden="true">
+            <svg viewBox="0 0 420 112" fill="none">
+              <line x1="12" y1="24" x2="408" y2="24" stroke="currentColor" stroke-opacity=".18"/>
+              <line x1="12" y1="56" x2="408" y2="56" stroke="currentColor" stroke-opacity=".12"/>
+              <line x1="12" y1="88" x2="408" y2="88" stroke="currentColor" stroke-opacity=".12"/>
+              <path class="wave-line a" d="M16 24h36v-11h58v11h34v-11h66v11h46v-11h70"/>
+              <path class="wave-line b" d="M16 56h24v11h64V56h42v11h74V56h62v11h76V56h34"/>
+              <path class="wave-line c" d="M16 88h58v-11h32v11h88v-11h38v11h78v-11h42v11h56"/>
+              <path class="wave-trigger" d="M128 4v100" stroke-dasharray="4 4"/>
+              <circle cx="128" cy="24" r="3.5" fill="currentColor"/>
+            </svg>
+          </div>
+          <h3>尚未采集波形</h3>
+          <p>在左侧配置 ILA 触发条件，然后点击「开始采集」。<br>捕获完成后会自动在这里加载完整波形查看器。</p>
+          <div class="feature-chips"><span>信号目录</span><span>缩放平移</span><span>双游标读数</span><span>布局复用</span></div>
+        </div>
+        <div id="waveLoading" class="wave-loading" hidden>
+          <span class="spinner"></span>
+          <div><strong>正在准备波形查看器</strong><span>解析捕获数据并在当前面板加载信号目录…</span></div>
+        </div>
+        <iframe id="waveFrame" class="wave-frame" title="波形查看器" hidden></iframe>
+      </div>
+    </main>
+  </fieldset>
+  <footer class="statusbar">
+    <span class="status-key"><span class="status-led"></span>本地 JTAG</span>
+    <span class="status-note">Vivado Hardware Manager · 不写启动 Flash</span>
+    <span class="grow"></span>
+    <button id="log" class="link-btn" hidden>打开 Vivado 日志 ↗</button>
+  </footer>
+</div>
+<script nonce="{{nonce}}" src="{{client}}"></script>
+</body>
+</html>

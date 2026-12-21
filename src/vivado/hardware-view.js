@@ -3,9 +3,14 @@
 const fs = require('node:fs/promises');
 const path = require('node:path');
 const { randomBytes } = require('node:crypto');
+const { readFileSync } = require('node:fs');
 const { inspectXprText, samePath } = require('./xpr');
 const { parseProjectVersion } = require('./version');
 const { hardware, prepareHardware } = require('../agent/vivado-hardware');
+const { createLayoutFiles } = require('../waveform/layout-files');
+const { createHardwareWave, pickWaveKeys } = require('./hardware-wave');
+
+const PANEL_HTML = readFileSync(path.join(__dirname, 'hardware-view.html'), 'utf8');
 
 // 只建议当前实现中唯一的位流。多个候选时由用户明确选择。
 async function projectFiles(project) {
@@ -37,56 +42,14 @@ async function companion(file) {
 function html(vscode, webview, root) {
     const nonce = randomBytes(20).toString('hex');
     const uri = file => webview.asWebviewUri(vscode.Uri.joinPath(root, file));
-    return `<!doctype html><html lang="zh-CN"><head><meta charset="UTF-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src ${webview.cspSource}; script-src 'nonce-${nonce}'">
-<meta name="viewport" content="width=device-width,initial-scale=1">
-<link rel="stylesheet" href="${uri('hardware.css')}">
-</head><body><main>
-<header><div><h1>硬件调试</h1><div id="project"></div></div><button id="scan">扫描 JTAG</button></header>
-<div role="status" id="status" aria-live="polite"></div>
-<fieldset id="controls">
-<section><h2>目标与配置</h2>
-<label class="row">JTAG 目标<select id="device"></select></label>
-<div class="row">位流<div class="file"><code id="file"></code><button id="pickBit">选择 .bit</button></div></div>
-<div class="row">探针<div class="file"><code id="ltx"></code><button id="pickLtx">选择 .ltx</button><button id="clear" aria-label="移除探针文件">移除</button></div></div>
-<div class="actions"><button id="program">下载到 PL</button><button id="probes">读取板上探针</button><span>仅通过 JTAG 配置，不写 Flash</span></div>
-</section>
-<section><h2>ILA 采集</h2>
-<div id="empty">下载带探针的位流，或为正在运行的设计选择同版 .ltx 并读取探针。</div>
-<div id="debug" hidden>
-<label class="row">调试核<select id="ila"></select></label>
-<div class="settings">
-<label>触发探针<select id="probe"></select></label>
-<label>比较值<input id="compare" value="1" placeholder="例如 R 或 10XX"></label>
-<label>触发位置<input type="number" id="position" required min="0" value="0"></label>
-<label>等待毫秒<input type="number" id="wait" required min="100" max="600000" value="10000"></label>
-</div>
-<label class="row">采集前脉冲<select id="capturePulse"></select></label>
-<div id="hint"></div>
-<div class="actions"><button id="capture">开始采集</button><span id="count"></span></div>
-</div></section>
-<section><h2>VIO 控制</h2>
-<div id="vioEmpty">读取带 VIO 的探针文件后，可在这里读取、写入或脉冲输出。</div>
-<div id="vioDebug" hidden>
-<label class="row">VIO 核<select id="vio"></select></label>
-<div id="vioProbes"></div>
-<div class="settings">
-<label>输出探针<select id="vioOutput"></select></label>
-<label>写入值<input id="vioValue" required pattern="(0[xX][0-9a-fA-F]+|0[bB][01]+|-?[0-9]+)" value="0" placeholder="例如 0xA5 或 1"></label>
-<label>脉冲毫秒<input type="number" id="vioDuration" required min="1" max="10000" value="20"></label>
-</div>
-<div id="vioHint"></div>
-<div class="actions"><button id="vioRead">读取 VIO</button><button id="vioWrite">写入输出</button><button id="vioPulse">脉冲输出</button><span id="vioCount"></span></div>
-</div></section>
-<section id="artifacts" hidden><h2>本次采集</h2><div id="facts"></div>
-<div class="actions"><button id="wave">打开波形</button><button id="csv">查看 CSV</button><button id="record">采集记录</button></div>
-</section>
-</fieldset><button id="log" hidden>打开 Vivado 日志</button>
-</main><script nonce="${nonce}" src="${uri('hardware-client.js')}"></script></body></html>`;
+    return PANEL_HTML
+        .replaceAll('{{nonce}}', nonce)
+        .replaceAll('{{css}}', String(uri('hardware.css')))
+        .replaceAll('{{client}}', String(uri('hardware-client.js')));
 }
 
 function activateHardware(context, { vscode, findProjectXpr, ensureVivadoVersion, incrementalAction,
-    tasks, pickerToken, run = hardware }) {
+    tasks, pickerToken, run = hardware, createWave = createHardwareWave }) {
     let active;
     const command = vscode.commands.registerCommand('svtools.vivado.hardware', async node => {
         try {
@@ -101,12 +64,43 @@ function activateHardware(context, { vscode, findProjectXpr, ensureVivadoVersion
             const panel = vscode.window.createWebviewPanel('svtoolsVivadoHardware', 'Vivado · 硬件调试', vscode.ViewColumn.Active,
                 { enableScripts:true, retainContextWhenHidden:true, localResourceRoots:[root] });
             active = { panel, project };
-            let closed = false, busy = false, devices = [], binding, capture, log;
-            panel.onDidDispose(() => { closed = true; if (active?.panel === panel) active = null; });
+            let closed = false, busy = false, devices = [], binding, capture, log, wave;
+            function disposeWave() {
+                const current = wave;
+                wave = undefined;
+                if (!current) return;
+                try { void Promise.resolve(current.dispose?.()).catch(() => {}); } catch { /* 面板关闭时忽略清理错误 */ }
+            }
+            panel.onDidDispose(() => { closed = true; disposeWave(); if (active?.panel === panel) active = null; });
             const post = message => { if (!closed) void panel.webview.postMessage(message); };
             const current = async () => {
                 if (closed || !samePath(project, await findProjectXpr())) throw new Error('工程已切换，请重新打开硬件调试');
             };
+            function showWave(data) {
+                disposeWave();
+                if (!data?.vcd || typeof createWave !== 'function') { post({ waveLoading:false }); return; }
+                let entry;
+                try {
+                    entry = createWave({
+                        filePath: data.vcd,
+                        post: message => post(message),
+                        layoutFiles: createLayoutFiles({ vscode, filePath: data.vcd })
+                    });
+                } catch (error) {
+                    post({ waveLoading:false, status:'波形查看器初始化失败：' + error.message, warn:true });
+                    return;
+                }
+                if (!entry) { post({ waveLoading:false }); return; }
+                wave = entry;
+                Promise.resolve(entry.loaded).then(async metadata => {
+                    if (!metadata || wave !== entry) return;
+                    const keys = pickWaveKeys(metadata, data);
+                    if (keys.length && typeof entry.reveal === 'function')
+                        await entry.reveal({ keys, at:Number.isInteger(data.trigger?.position) ? data.trigger.position : undefined });
+                }).catch(error => {
+                    if (wave === entry && !closed) post({ waveLoading:false, status:'波形查看器加载失败：' + error.message, warn:true });
+                });
+            }
             async function handle(message) {
                 const { action } = message;
                 if (action === 'ready') { post({info}); return; }
@@ -127,6 +121,7 @@ function activateHardware(context, { vscode, findProjectXpr, ensureVivadoVersion
                         if (bit) { info.file = choice[0].fsPath; info.ltx = await companion(info.file); }
                         else info.ltx = choice[0].fsPath;
                     }
+                    disposeWave();
                     binding = capture = undefined;
                     post({ info, reset:true, status:'已更新文件选择，请核对目标与文件。' });
                     return;
@@ -175,8 +170,10 @@ function activateHardware(context, { vscode, findProjectXpr, ensureVivadoVersion
                     if (!vioAction) capture = undefined;
                     log = undefined;
                     if (!preserve) binding = undefined;
+                    if (!preserve) disposeWave();
                     if (action === 'scan') devices = [];
                     post({ reset:!preserve, clearCapture:action !== 'capture' && !vioAction, log:false, devices:action === 'scan' ? [] : undefined });
+                    if (action === 'capture') { disposeWave(); capture = undefined; post({ waveHtml:'', waveLoading:true }); }
                     try {
                         const response = await run(op, options, {task});
                         log = response.artifacts.find(a => a.kind === 'log')?.path;
@@ -184,7 +181,7 @@ function activateHardware(context, { vscode, findProjectXpr, ensureVivadoVersion
                         const warning = diagnostics.map(item => item.message).join(' ');
                         if (action === 'scan') devices = data.devices;
                         if (data.ilas.length || data.vios.length) binding = { device, inputs:data.inputs };
-                        if (action === 'capture') capture = data;
+                        if (action === 'capture') { capture = data; showWave(data); }
                         const status = {
                             scan:devices.length ? '找到 ' + devices.length + ' 个器件，请核对线缆与器件。' : '未发现器件，请检查连接和供电。',
                             program:'下载完成，DONE = 1。' + warning,
@@ -196,18 +193,23 @@ function activateHardware(context, { vscode, findProjectXpr, ensureVivadoVersion
                         }[action];
                         post({ status, warn:!!warning, log:!!log, devices:action === 'scan' ? devices : undefined,
                             ilas:action === 'capture' || vioAction ? undefined : data.ilas, vios:data.vios,
-                            samples:capture?.samples, position:capture?.trigger?.position });
+                            samples:capture?.samples, position:capture?.trigger?.position,
+                            waveLoading:action === 'capture' ? false : undefined });
                     } catch (error) {
                         log = error.details?.artifacts?.find(a => a.kind === 'log')?.path;
                         const prefix = error.details?.downloaded ? '位流已下载，后续检查失败。' :
                             error.details?.programmingStarted ? '下载已开始，板上状态待确认。' : '';
-                        post({ status: prefix + error.message, warn:true, log:!!log });
+                        post({ status: prefix + error.message, warn:true, log:!!log, waveLoading:action === 'capture' ? false : undefined });
                     } finally { cancel?.dispose(); await task.finish({ keepArtifacts:true }); }
                     return true;
                 });
                 if (result !== true) post({ status:result?.error || '操作已取消。', warn:!!result?.error });
             }
             panel.webview.onDidReceiveMessage(async message => {
+                if (message && message.__wave) {
+                    try { wave?.emit(message.__wave); } catch (error) { post({ status:error.message, warn:true }); }
+                    return;
+                }
                 if (busy || closed || !message) return;
                 busy = true;
                 try { await handle(message); }

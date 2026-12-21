@@ -2,10 +2,18 @@
 'use strict';
 (() => {
     const vscode = acquireVsCodeApi(), $ = id => document.getElementById(id);
-    let info = {}, devices = [], ilas = [], vios = [], pulseChoices = [];
+    let info = {}, devices = [], ilas = [], vios = [], pulseChoices = [], waveUrl, waveLoaded = false;
     const selected = () => ilas[Number($('ila').value)];
     const selectedVio = () => vios[Number($('vio').value)];
     const selectedOutput = () => selectedVio()?.probes.find(p => p.direction === 'OUT' && p.name === $('vioOutput').value);
+    const waveFrame = () => $('waveFrame');
+    function clearWave() {
+        if (waveUrl && typeof URL !== 'undefined' && typeof URL.revokeObjectURL === 'function') URL.revokeObjectURL(waveUrl);
+        waveUrl = undefined; waveLoaded = false;
+        waveFrame().hidden = true;
+        $('waveLoading').hidden = true;
+        $('waveStart').hidden = false;
+    }
     function choices(id, entries) {
         const nodes = entries.map(([value, label, disabled]) => {
             const option = document.createElement('option');
@@ -74,6 +82,7 @@
         choices('ila', []); choices('vio', []); choices('vioOutput', []); choices('capturePulse', [['','不脉冲']]);
         $('vioProbes').textContent = '';
         $('artifacts').hidden = true;
+        clearWave();
         update();
     }
     function send(action) {
@@ -115,7 +124,48 @@
         $('controls').disabled = $('scan').disabled = $('log').disabled = true;
         vscode.postMessage(message);
     }
-    window.addEventListener('message', ({ data:m }) => {
+    window.addEventListener('message', event => {
+        const m = event.data;
+        if (!m) return;
+        if (m.svtoolsWave !== undefined) {
+            const frame = waveFrame();
+            if (!event.source || event.source === frame.contentWindow) vscode.postMessage({ __wave: m.svtoolsWave });
+            return;
+        }
+        if (m.wave !== undefined) {
+            const frame = waveFrame();
+            if (frame.contentWindow && typeof frame.contentWindow.postMessage === 'function')
+                frame.contentWindow.postMessage({ svtoolsWave:m.wave }, '*');
+            return;
+        }
+        if (m.waveHtml !== undefined) {
+            const frame = waveFrame();
+            if (waveUrl && typeof URL !== 'undefined' && typeof URL.revokeObjectURL === 'function') URL.revokeObjectURL(waveUrl);
+            waveUrl = undefined; waveLoaded = false;
+            if (m.waveHtml) {
+                let html = m.waveHtml;
+                const pageNonce = ($('cspNonce')?.textContent || '').trim();
+                const childNonce = html.match(/script-src 'nonce-([^']+)'/)?.[1];
+                if (pageNonce && childNonce && childNonce !== pageNonce) html = html.split(childNonce).join(pageNonce);
+                if (typeof Blob !== 'undefined' && typeof URL !== 'undefined' && typeof URL.createObjectURL === 'function')
+                    waveUrl = URL.createObjectURL(new Blob([html], { type:'text/html' }));
+                if (waveUrl) frame.src = waveUrl;
+                else frame.srcdoc = html;
+                frame.hidden = false;
+                waveLoaded = true;
+                $('waveStart').hidden = true;
+                $('waveLoading').hidden = true;
+            } else {
+                frame.hidden = true;
+                $('waveLoading').hidden = true;
+                $('waveStart').hidden = false;
+            }
+        }
+        if (m.waveLoading !== undefined) {
+            $('waveLoading').hidden = !m.waveLoading;
+            if (m.waveLoading) { $('waveStart').hidden = true; waveFrame().hidden = true; waveLoaded = false; }
+            else if (!waveLoaded && waveFrame().hidden) $('waveStart').hidden = false;
+        }
         if (m.info) {
             info = m.info;
             $('project').textContent = info.project.split(/[\\/]/).pop() + '  ·  ' + (info.part || '器件未知') + '  ·  Vivado ' + (info.version || '版本未知');
@@ -159,6 +209,10 @@
     });
     for (const id of ['scan','pickBit','pickLtx','clear','program','probes','capture','vioRead','vioWrite','vioPulse','wave','csv','record','log'])
         $(id).addEventListener('click', () => send(id));
+    $('toggleSidebar').addEventListener('click', () => {
+        const collapsed = document.querySelector('.app').classList.toggle('sidebar-collapsed');
+        $('toggleSidebar').textContent = collapsed ? '展开面板' : '折叠面板';
+    });
     $('device').addEventListener('change', () => {
         reset();
         $('log').hidden = true;
