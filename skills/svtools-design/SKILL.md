@@ -19,6 +19,6 @@ description: 用独立的分层伪 SystemVerilog 建立新设计或提炼已有�
 3. 导出前逐层核对接口封装。用 `design check --top <top> --engine struct` 检查模型，要求 `data.status=clean`（否则逐条处置 error/warning）后再用 `design export --format html` 导出，抽查接口束、成员方向、功能分组及已绑定的设计说明。check 只做结构诊断，不证明接口功能正确；导出后查看 `chapterCount`、`revision`、`sourceFiles` 与 `artifacts`。需要定版时导出 PDF。
 4. 交付伪 SV、章节化文档、绑定的设计说明源文件，以及事后报告的原工程映射。约束、仲裁、位宽或连接仍待核实时，在交付中明确状态。
 
-[架构 CLI](references/cli.md) 给出命令、输出字段和诊断边界。`design arch`、`design render` 和 `design report` 提供结构投影、单图及机器证据。进入新 RTL 实现时，按[架构版本交接](../svtools-delivery/references/workflow.md#架构版本交接)固定导出版本、登记模块和接口映射，并将绑定记录纳入 RTL 候选输入。需要实现桩时用 `design lower`。
+[架构 CLI](references/cli.md) 给出命令、输出字段和诊断边界。`design arch`、`design render` 和 `design report` 提供结构投影、单图及机器证据；`design snapshot` 与 `design impact` 固定变更基线并列出受影响需求、实例和必跑矩阵。进入新 RTL 实现时，按[架构版本交接](../svtools-delivery/references/workflow.md#架构版本交接)固定导出版本、登记模块和接口映射，并将绑定记录纳入 RTL 候选输入。需要实现桩时用 `design lower`。
 
 架构报告的模块章正文通过 `designDocs` 单独指定，与 Note 锚点分开维护。

@@ -39,6 +39,10 @@ svtools-agent design tasks --workspace <rtl-root>
 3. 在 RTL 工作区保存每个模块的绑定记录，例如 `contracts/transform.architecture.json`：架构工作区或仓库版本、架构顶层与模块、导出回执的 `revision` 和源文件指纹、架构文档路径及 SHA-256、RTL 模块 ID 与源文件、接口版本及需求 ID。将该记录加入模块 `sources`，与计划、RTL 和设计说明一起维护。设计提交后核对 `candidateInputs` 包含它；仿真命令的 `--source` 只传 HDL。
 4. 架构重新导出后，由主 Agent 对照上一版绑定确定受影响模块。先更新绑定记录和计划里的接口、需求、依赖、源码清单及适用的 `interfaceVersion`，再确认 `design tasks` 已撤销旧候选的当前性，随后重新领取、实现或核对、提交并复验。独立工作区变化须先同步到 RTL 根目录。只涉及验证输入变化且设计候选仍有效时，可重新领取验证任务复验。
 
+### 基线与影响查询
+
+当前设计候选存在时，用 `design snapshot --module <id> --top <top> --save <name>` 保存 A 的计划、结构、候选输入、设计说明及可选 `--run` 的运行产物；快照拒绝覆盖，选定运行必须绑定当前候选且来源有效，缺失或哈希不一致的运行产物记入 `missing[]`。修改后用 `design impact --module <id> --top <top> --baseline <name>` 只读列出 `changedFiles`、`instances`、`requirements`、`requiredRuns`、`reasons` 与 `unknowns`，可用 `--requirement` 过滤。无基线时列出当前关联并标明 `baseline_missing`，不能报告“无变化”；缺计划时可降级为结构查询。影响分析只用于排查顺序，不缩减计划的必跑矩阵，也不替代 `design tasks` 和 `design evidence`。字段与错误码见[架构 CLI](../../svtools-design/references/cli.md#design-snapshot)。
+
 ## 2. 领取、提交、退回、复验
 
 每次写入前读取 `design tasks` 的最新 `data.revision`，传 `--revision`。并发写入只有一份成功；冲突后重读，不重放旧版本。

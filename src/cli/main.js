@@ -3,6 +3,8 @@
 const { parseArgs } = require('node:util');
 const services = require('../agent/operations');
 const workflow = require('../design/workflow');
+const workflowSnapshot = require('../design/workflow-snapshot');
+const workflowImpact = require('../design/workflow-impact');
 const tasks = require('../agent/tasks');
 const vivado = require('../agent/vivado');
 const vivadoAssets = require('../agent/vivado-assets');
@@ -59,6 +61,8 @@ const help=`SV Tools headless CLI (API 1)
   design lower [--file <hdl>] [--out <dir>]
   design plan --spec <json|file> [--plan svtools.design.json]
   design tasks [--plan <file>]
+  design snapshot --module <id> --top <module> --save <name> [--run <run.json>] [--engine struct|yosys]
+  design impact --top <module> [--module <id>] [--baseline <snapshot-name>] [--requirement <id>] [--engine struct|yosys]
   design plan-report [--plan <file>] [--out <file.md>] [--force]
   design claim|submit|return|review --module <id> --actor <name> --revision <n>
        [--role design|verification|verification-plan] [--token <claim-token>] [--evidence <file>] [--reason <text>]
@@ -111,7 +115,7 @@ Output:  JSON on stdout; --help and --version return text.
 Node.js >=22. The existing Rust formatter CLI remains available in bin/.
 `;
 function argumentsFor(argv) {
-    const strings=['vio','pulse','duration','device','ltx','ila','position','wait','layout','focus','before','after','workspace','config','project','fileset','file','top','iverilog','cygwin','vivado','standard','run','timeout','offset','end','limit','log-index','max-paths','jobs','name','dir','part','sim-top','target-fileset','depth','save','spec','format','out','title','style','detail','boundary-layout','baseline','against','clock','query','scope','role','bit','at','at-b','from','to','signal','signals','min-width','max-width','clock-edge','kind','max-values','plan','module','actor','revision','token','evidence','reason','direction','cwd'];
+    const strings=['vio','pulse','duration','device','ltx','ila','position','wait','layout','focus','before','after','workspace','config','project','fileset','file','top','iverilog','cygwin','vivado','standard','run','timeout','offset','end','limit','log-index','max-paths','jobs','name','dir','part','sim-top','target-fileset','depth','save','spec','format','out','title','style','detail','boundary-layout','baseline','against','clock','query','scope','role','bit','at','at-b','from','to','signal','signals','min-width','max-width','clock-edge','kind','max-values','plan','module','actor','revision','requirement','token','evidence','reason','direction','cwd'];
     const options=Object.fromEntries(strings.map(name=>[name,{type:'string'}]));
     for(const name of ['help','version','verify','json','write','check','fold-ports','force','bitstream']) options[name]={type:'boolean'};
     for(const name of ['note','note-layout','body','topic','expect','engine','browser']) options[name]={type:'string'};
@@ -188,6 +192,8 @@ async function run(argv) {
         else if(command==='design' && action==='plan' && !id) output=await workflow.createPlan(input);
         else if(command==='design' && action==='plan-report' && !id) output=await workflow.planReport(input);
         else if(command==='design' && action==='tasks' && !id) output=await workflow.tasks(input);
+        else if(command==='design' && action==='snapshot' && !id) output=await workflowSnapshot.snapshot(input);
+        else if(command==='design' && action==='impact' && !id) output=await workflowImpact.impact(input);
         else if(command==='design' && action==='evidence' && !id) output=await workflow.checkEvidence(input);
         else if(command==='design' && ['claim','submit','return','review'].includes(action) && !id) output=await workflow.mutate(action,input);
         else if(command==='design' && action==='arch' && !id) output=await services.arch(input);

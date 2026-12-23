@@ -10,6 +10,11 @@ All notable changes to the SystemVerilog VSCode Extension will be documented in 
 - `vivado hw probes` 读取同次实现的探针文件，`vivado hw capture` 按 ILA 条件触发采集：最多 4 个条件，用 `AND`、`OR`、`NAND`、`NOR` 组合，不设条件即实时采集。采集结果在面板内置的波形查看器中打开，并保存 CSV、VCD 与回执；样本序号、深度和触发行核对通过才判成功。
 - `vivado hw vio list/read/write/pulse` 读取、写入 VIO 探针并发出单比特脉冲，回执保留写入前的值、请求值与回读值。采集前可以先武装 ILA，再发出并恢复脉冲。面板内的操作复用常驻 Vivado 会话，CLI 的每条命令仍是独立批处理。
 
+### 设计快照与影响分析
+
+- 新增 `design snapshot`：为当前设计候选保存计划、架构、设计说明、输入及可选一轮仿真运行的受限副本到 `.svtools/agent/snapshots/<name>/`，拒绝覆盖；运行产物缺失或哈希不一致记入 `missing[]`。
+- 新增 `design impact`：只读比较基线快照与当前工作区，列出变化文件、受影响实例、需求、必跑配置／种子与原因，并显式报告基线和映射缺口；不缩减验证计划的必跑矩阵。
+
 ### 设计讲解
 
 - 设计讲解默认快速核验并按风险定位事件，独立推导模式保留，由 `svtools.design.reviewMode` 选择。`review check` 分开报告 `reported_pass`、`conflict`、`inconclusive` 与 `not_triggered`，此前它只核对定版材料是否仍当前。`review pin` 支持用 `simulate` 的运行记录定版。
