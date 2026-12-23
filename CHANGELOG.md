@@ -14,6 +14,7 @@ All notable changes to the SystemVerilog VSCode Extension will be documented in 
 
 - 新增 `design snapshot`：为当前设计候选保存计划、架构、设计说明、输入及可选一轮仿真运行的受限副本到 `.svtools/agent/snapshots/<name>/`，拒绝覆盖；运行产物缺失或哈希不一致记入 `missing[]`。
 - 新增 `design impact`：只读比较基线快照与当前工作区，列出变化文件、受影响实例、需求、必跑配置／种子与原因，并显式报告基线和映射缺口；不缩减验证计划的必跑矩阵。
+- 设计进展页展开模块时按需读取影响分析，显示基线、变更文件、受影响实例、需求、必跑运行和未知项；支持切换基线快照、按需求筛选并复制带工作区参数的 Agent 命令。
 
 ### 设计讲解
 

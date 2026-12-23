@@ -301,6 +301,47 @@ test('进展页只读显示过期证据并保留展开状态，打开证据只�
     c.receive({projection:'files'});assert.equal(tree.getAttribute('role'),'tree');assert.equal(c.elements.get('add').hidden,false);
 });
 
+test('进展页展开模块显示影响分析、切换基线、按需求筛选并复制命令',()=>{
+    const c=client();
+    const descendants=node=>[node,...(node.children||[]).flatMap(descendants)];
+    const module={id:'m',name:'pipe',stage:'design-submitted',verification:'not_run',designCurrent:true,candidateId:'c',responsibility:'r',requirements:['R1','R2'],blockedBy:[],references:[],
+        baselines:[{name:'A',createdAt:'2026-12-23T10:00:00.000Z'},{name:'B',createdAt:'2026-12-22T10:00:00.000Z'}]};
+    const impact={available:true,moduleId:'m',request:{baseline:null,requirement:null},selectedBaseline:'A',data:{
+        baseline:{name:'A',candidateId:'candidate:abcdef'},changedFiles:['rtl/a.sv'],instances:['top.u'],requirements:['R1','R2'],
+        requiredRuns:[{module:'m',configuration:'default',seed:'1',cases:['TC1']},{module:'m',configuration:'default',seed:'2',cases:['TC2']}],
+        reasons:[{path:'rtl/a.sv',module:'m',source:'declared'}],unknowns:[]}};
+    const payload={projection:'progress',progress:{available:true,title:'Design',top:'top',revision:3,summary:{total:1,designSubmitted:1,accepted:0,stale:0},acceptance:null,modules:[module],impacts:[impact]}};
+    c.receive(payload);
+    const tree=c.elements.get('tree');
+    let card=tree.children.find(item=>item.tagName==='details');
+    assert.ok(card);assert.equal(card.open,false);
+    assert.ok(!descendants(card.children[1]).some(node=>node.className==='progress-impact'));
+    card.open=true;card.events.toggle();
+    card=tree.children.find(item=>item.tagName==='details');assert.equal(card.open,true);
+    const detail=card.children[1];
+    const impactBlock=descendants(detail).find(node=>node.className==='progress-impact');assert.ok(impactBlock);
+    const text=descendants(impactBlock).map(node=>node.textContent||'').join('\n');
+    assert.match(text,/基线：A · 候选 candidate:abcdef/);
+    assert.match(text,/变更文件：rtl\/a\.sv/);
+    assert.match(text,/必跑运行：2 轮/);
+    assert.match(text,/default · seed 1 · TC1/);
+    assert.match(text,/关联原因：rtl\/a\.sv → m \(declared\)/);
+    const select=descendants(detail).find(node=>node.tagName==='select');assert.ok(select);
+    select.value='B';select.events.change();
+    assert.equal(c.messages.at(-1).action,'progressImpact');
+    assert.equal(c.messages.at(-1).moduleId,'m');assert.equal(c.messages.at(-1).baseline,'B');assert.equal(c.messages.at(-1).requirement,null);
+    card=tree.children.find(item=>item.tagName==='details');
+    const r2=descendants(card.children[1]).find(node=>node.tagName==='button'&&node.textContent==='R2');assert.ok(r2);
+    r2.click();
+    assert.equal(c.messages.at(-1).action,'progressImpact');
+    assert.equal(c.messages.at(-1).baseline,'B');assert.equal(c.messages.at(-1).requirement,'R2');
+    card=tree.children.find(item=>item.tagName==='details');
+    const copy=descendants(card.children[1]).find(node=>node.tagName==='button'&&node.textContent==='复制 Agent 命令');assert.ok(copy);
+    copy.click();
+    assert.equal(c.messages.at(-1).action,'copyImpactCommand');
+    assert.equal(c.messages.at(-1).moduleId,'m');assert.equal(c.messages.at(-1).baseline,'B');assert.equal(c.messages.at(-1).requirement,'R2');
+});
+
 test('进展页区分待验证、上次验证失败后的待复验与已核验后的待复验',()=>{
     const c=client();
     const base={id:'m',verification:'stale',designCurrent:false,candidateId:'c',responsibility:'r',requirements:['R1'],blockedBy:[],references:[]};

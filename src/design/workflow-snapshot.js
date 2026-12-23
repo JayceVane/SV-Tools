@@ -218,6 +218,32 @@ async function snapshot(input) {
     }, current.context, [], [{ kind: 'snapshot', path: path.join(target, 'snapshot.json'), sha256: hash(indexText) }]);
 }
 
+/** 列出工作区内有效的快照索引；只读，损坏或链接目录跳过，仅供进展页选择基线。 */
+async function listSnapshots(root, { planId, top } = {}) {
+    const realRoot = await fs.realpath(root);
+    const base = path.join(realRoot, SNAPSHOT_ROOT);
+    let stat;
+    try { stat = await fs.lstat(base); }
+    catch (error) { if (['ENOENT', 'ENOTDIR'].includes(error.code)) return []; throw error; }
+    if (!stat.isDirectory() || stat.isSymbolicLink()) return [];
+    const entries = await fs.readdir(base, { withFileTypes: true });
+    const items = [];
+    for (const entry of entries) {
+        if (!entry.isDirectory() || entry.isSymbolicLink() || !NAME.test(entry.name) || entry.name === '.' || entry.name === '..') continue;
+        let index;
+        try { index = await files.json(root, SNAPSHOT_ROOT + '/' + entry.name + '/snapshot.json', 16 * 1024 * 1024); }
+        catch { continue; }
+        if (!index || index.schemaVersion !== 1 || index.kind !== 'design-snapshot' || index.name !== entry.name) continue;
+        if (planId && index.plan?.id !== planId) continue;
+        if (top && index.top !== top) continue;
+        items.push({ name: index.name, createdAt: index.createdAt || null,
+            moduleId: index.module?.id || null, moduleName: index.module?.name || null,
+            top: index.top || null, candidateId: index.candidateId || null, archSha256: index.archSha256 || null,
+            planId: index.plan?.id || null, planSha256: index.plan?.sha256 || null });
+    }
+    return items.sort((left, right) => String(right.createdAt || '').localeCompare(String(left.createdAt || '')) || right.name.localeCompare(left.name));
+}
+
 async function loadSnapshot(root, name) {
     const safeName = snapshotName(name);
     const base = SNAPSHOT_ROOT + '/' + safeName;
@@ -241,4 +267,4 @@ async function loadSnapshot(root, name) {
     return { name: safeName, index, indexRef, indexPath, arch, archPath };
 }
 
-module.exports = { snapshot, loadSnapshot, snapshotName, workspaceRelative, buildCurrentArchitecture, SNAPSHOT_ROOT };
+module.exports = { snapshot, loadSnapshot, listSnapshots, snapshotName, workspaceRelative, buildCurrentArchitecture, SNAPSHOT_ROOT };

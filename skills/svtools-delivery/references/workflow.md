@@ -41,7 +41,7 @@ svtools-agent design tasks --workspace <rtl-root>
 
 ### 基线与影响查询
 
-当前设计候选存在时，用 `design snapshot --module <id> --top <top> --save <name>` 保存 A 的计划、结构、候选输入、设计说明及可选 `--run` 的运行产物；快照拒绝覆盖，选定运行必须绑定当前候选且来源有效，缺失或哈希不一致的运行产物记入 `missing[]`。修改后用 `design impact --module <id> --top <top> --baseline <name>` 只读列出 `changedFiles`、`instances`、`requirements`、`requiredRuns`、`reasons` 与 `unknowns`，可用 `--requirement` 过滤。无基线时列出当前关联并标明 `baseline_missing`，不能报告“无变化”；缺计划时可降级为结构查询。影响分析只用于排查顺序，不缩减计划的必跑矩阵，也不替代 `design tasks` 和 `design evidence`。字段与错误码见[架构 CLI](../../svtools-design/references/cli.md#design-snapshot)。
+当前设计候选存在时，用 `design snapshot --module <id> --top <top> --save <name>` 保存 A 的计划、结构、候选输入、设计说明及可选 `--run` 的运行产物；快照拒绝覆盖，选定运行必须绑定当前候选且来源有效，缺失或哈希不一致的运行产物记入 `missing[]`。修改后用 `design impact --module <id> --top <top> --baseline <name>` 只读列出 `changedFiles`、`instances`、`requirements`、`requiredRuns`、`reasons` 与 `unknowns`，可用 `--requirement` 过滤；设计进展页展开模块时按需显示同一结果，并可切换该模块的已保存基线、按需求筛选或复制命令。无基线时列出当前关联并标明 `baseline_missing`，不能报告“无变化”；缺计划时可降级为结构查询。影响分析只用于排查顺序，不缩减计划的必跑矩阵，也不替代 `design tasks` 和 `design evidence`。字段与错误码见[架构 CLI](../../svtools-design/references/cli.md#design-snapshot)。
 
 ## 2. 领取、提交、退回、复验
 

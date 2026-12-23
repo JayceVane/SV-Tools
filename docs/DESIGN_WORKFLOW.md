@@ -6,7 +6,7 @@
 2. Agent 通过 `design claim/submit/return/review` 推进模块；写入必须携带当前 revision 和领取令牌。
 3. 打开原有 **SV Tools 工程** 侧栏，选择目标工程，切换 **设计进展**。查看需求、职责、负责人、依赖、候选当前性、验证阶段，点击源码与证据跳转文件。仍然只有一个工程侧栏。
 
-变更前后可用 `design snapshot` 把当前候选的计划、架构、设计说明、输入和一轮选定运行固定到 `.svtools/agent/snapshots/<name>/`，再用 `design impact --baseline <name>` 只读列出变化文件、受影响实例、需求、必跑配置／种子与映射缺口。无基线时它只报告当前关联并标明 `baseline_missing`，不能据此宣称无变化；缺计划时可退化为结构查询。影响分析不缩减验证矩阵，也不替代 `design tasks` 的候选当前性判定与 `design evidence` 预检。
+变更前后可用 `design snapshot` 把当前候选的计划、架构、设计说明、输入和一轮选定运行固定到 `.svtools/agent/snapshots/<name>/`，再用 `design impact --baseline <name>` 只读列出变化文件、受影响实例、需求、必跑配置／种子与映射缺口。无基线时它只报告当前关联并标明 `baseline_missing`，不能据此宣称无变化；缺计划时可退化为结构查询。影响分析不缩减验证矩阵，也不替代 `design tasks` 的候选当前性判定与 `design evidence` 预检。设计进展页展开模块时按需调用同一影响分析，展示基线、变化文件、实例、需求、必跑运行与未知项；可在模块内切换已保存的基线快照、按需求筛选并复制带工作区参数的 Agent 命令。该操作只读，不会创建计划或修改候选。
 
 默认读取所选工程根目录的 `svtools.design.json`，可通过 `svtools.design.planFile` 改为工程内的相对路径。页面没有计划时显示创建提示，不调用综合、仿真或架构工具，也不创建任务状态目录。原文件/实例视图及 Vivado 流程保持原入口。
 
