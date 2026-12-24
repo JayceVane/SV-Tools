@@ -3,6 +3,7 @@ const assert = require('node:assert/strict');
 const { test } = require('node:test');
 const { parseDocument } = require('../src/editor/completion/syntax');
 const { complete } = require('../src/editor/completion/engine');
+const { signatureAt } = require('../src/editor/completion/signature');
 
 function query(source, files = [], options = {}) {
     const offset = source.indexOf('§'); assert.ok(offset >= 0);
@@ -196,4 +197,59 @@ test('out-of-class 方法实现保留类作用域并生成调用参数', () => {
     const result = contains(text, ['value', 'read']); assert.ok(!names(result).includes('index'));
     const external = contains(text.replace('this.§', 'value').concat(' module x; C obj; initial obj.re§ endmodule'), ['read']);
     assert.equal(external.items.find(item => item.name === 'read').body, 'read(${1:index})');
+});
+
+function signatureQuery(source, files = []) {
+    const offset = source.indexOf('§'); assert.ok(offset >= 0);
+    const uri = name => ({ fsPath: 'C:/hdl/' + name, toString: () => 'file:///C:/hdl/' + name });
+    const current = { uri: uri('active.sv'), model: parseDocument(source.replace('§', '')) };
+    const records = [current, ...files.map((text, index) => ({ uri: uri('file' + index + '.svh'), model: parseDocument(text) }))];
+    return signatureAt({ current, records, fileUris: records.map(record => record.uri), incomplete: false }, offset, { language: 'systemverilog' });
+}
+
+test('签名帮助展示声明参数并跟踪位置、默认值与命名实参', () => {
+    const task = 'task automatic m_send(input logic [31:0] tdata, input int count = 1); endtask';
+    const first = signatureQuery(`module tb; ${task} initial m_send(§); endmodule`);
+    assert.equal(first.label, 'task automatic m_send(input logic [31:0] tdata, input int count = 1)');
+    assert.deepEqual(first.parameters, ['input logic [31:0] tdata', 'input int count = 1']);
+    assert.equal(first.activeParameter, 0);
+    assert.equal(signatureQuery(`module tb; ${task} initial m_send(d, §); endmodule`).activeParameter, 1);
+    const iface = 'interface axis_if; task automatic m_burst(input logic [31:0] tdata, input logic tlast, input logic [3:0] tid); endtask endinterface';
+    const named = signatureQuery('module tb; axis_if s(); initial s.m_burst(.tdata(d), .tid(§)); endmodule', [iface]);
+    assert.equal(named.label, 'task automatic m_burst(input logic [31:0] tdata, input logic tlast, input logic [3:0] tid)');
+    assert.equal(named.activeParameter, 2);
+});
+
+test('签名帮助支持系统函数、嵌套调用、字符串默认值与字符串实参，并排除注释', () => {
+    const system = signatureQuery('module tb; initial $display("x", §); endmodule');
+    assert.equal(system.label, '$display(string format, arguments)');
+    assert.equal(system.activeParameter, 1);
+    const nested = signatureQuery('module tb; function int add(int a, int b); return a+b; endfunction initial begin foo(add(1, §)); end endmodule');
+    assert.equal(nested.label, 'function int add(int a, int b)');
+    assert.equal(nested.activeParameter, 1);
+    const textDefault = 'module tb; task automatic log(input string msg = "a, b", input int count = 1); endtask initial log("x", §); endmodule';
+    const defaults = signatureQuery(textDefault);
+    assert.equal(defaults.parameters.length, 2);
+    assert.equal(defaults.parameters[0], 'input string msg = "a, b"');
+    assert.equal(defaults.activeParameter, 1);
+    const stringArgument = signatureQuery('module tb; initial $display("hello §"); endmodule');
+    assert.equal(stringArgument.label, '$display(string format, arguments)');
+    assert.equal(stringArgument.activeParameter, 0);
+    assert.equal(signatureQuery('module tb; initial $display("x", // §' + String.fromCharCode(10) + '1); endmodule'), null);
+});
+
+test('task/function 调用命名参数补全排除已用参数并保留已有括号', () => {
+    const iface = 'interface axis_if; task automatic m_burst(input logic [31:0] tdata, input logic tlast, input logic [3:0] tid); endtask endinterface ';
+    const all = contains(iface + 'module tb; axis_if s(); initial begin s.m_burst(.§); end endmodule', ['tdata', 'tlast', 'tid']);
+    const tdata = all.items.find(item => item.name === 'tdata');
+    assert.equal(tdata.kind, 'port');
+    assert.equal(tdata.detail, 'input logic');
+    assert.equal(tdata.body, 'tdata(${1})');
+    const used = contains(iface + 'module tb; axis_if s(); initial begin s.m_burst(.tdata(d), .§); end endmodule', ['tlast', 'tid']);
+    assert.ok(!names(used).includes('tdata'));
+    const prefixed = query(iface + 'module tb; axis_if s(); initial begin s.m_burst(.t§(d)); end endmodule');
+    assert.ok(names(prefixed).includes('tdata'));
+    assert.equal(prefixed.items.find(item => item.name === 'tdata').body, 'tdata');
+    contains('module tb; task automatic local_task(input int alpha, input int beta); endtask initial local_task(.§); endmodule', ['alpha', 'beta']);
+    contains('class C; int field; endclass module tb; C obj; initial begin foo(obj.§); end endmodule', ['field']);
 });

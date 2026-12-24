@@ -842,6 +842,32 @@ function namedConnectionAt(model, range, operatorIndex) {
     return depth === 0 && ['(', ','].includes(model.significantTokens[operatorIndex - 1]?.value);
 }
 
+function callArgumentStart(model, openIndex, operatorIndex) {
+    const tokens = model.significantTokens;
+    if (operatorIndex <= openIndex) return false;
+    let depth = 0;
+    for (let index = openIndex + 1; index < operatorIndex; index++) {
+        const value = tokens[index].value;
+        if (['(', '[', '{'].includes(value)) depth++;
+        else if ([')', ']', '}'].includes(value)) depth--;
+    }
+    return depth === 0 && ['(', ','].includes(tokens[operatorIndex - 1]?.value);
+}
+
+function callUsedNames(model, openIndex) {
+    const tokens = model.significantTokens;
+    const close = model.delimiterPairs.get(openIndex);
+    const used = [];
+    let depth = 0;
+    for (let index = openIndex + 1; index < (close ?? tokens.length); index++) {
+        const value = tokens[index].value;
+        if (['(', '[', '{'].includes(value)) depth++;
+        else if ([')', ']', '}'].includes(value)) depth--;
+        else if (value === '.' && depth === 0 && tokens[index + 1]?.kind === 'identifier') used.push(tokens[index + 1].value);
+    }
+    return used;
+}
+
 /** @param {object} model parseDocument 的结果 @param {number} offset @returns {object} 光标补全上下文和替换区间。 */
 function contextAt(model, offset) {
     offset = Math.max(0, Math.min(offset, model.text.length));
@@ -882,9 +908,84 @@ function contextAt(model, offset) {
                 if (range && namedConnectionAt(model, range, operatorIndex)) return { ...base, kind, instance, usedNames: range.usedNames };
             }
         }
+        if (operator === '.') {
+            const call = callAt(model, offset);
+            if (call && callArgumentStart(model, call.openIndex, operatorIndex)) {
+                return { ...base, kind: 'argument', call, usedNames: callUsedNames(model, call.openIndex) };
+            }
+        }
         return { ...base, kind: operator === '.' ? 'member' : 'scope', receiver: receiverBefore(model, operatorIndex) };
     }
     return base;
 }
 
-module.exports = { tokenize, matchDelimiters, splitTopLevel, parseDocument, contextAt };
+const CALL_KEYWORDS = new Set(['if', 'else', 'for', 'foreach', 'while', 'repeat', 'forever', 'do', 'case', 'casex', 'casez', 'randcase', 'randsequence', 'wait', 'return', 'break', 'continue', 'assert', 'assume', 'cover', 'expect', 'restrict', 'with', 'begin', 'fork', 'join', 'join_any', 'join_none', 'module', 'macromodule', 'interface', 'program', 'package', 'class', 'function', 'task', 'generate', 'covergroup', 'clocking', 'checker', 'property', 'sequence', 'primitive', 'config', 'specify', 'modport', 'extern', 'pure', 'virtual', 'always', 'always_ff', 'always_comb', 'always_latch', 'initial', 'final', 'assign', 'constraint']);
+
+/** @param {object} model parseDocument 的结果 @param {number} offset @returns {object|null} 光标所在 task/function 调用与当前实参位置。 */
+function callAt(model, offset) {
+    offset = Math.max(0, Math.min(offset, model.text.length));
+    const tokens = model.significantTokens;
+    const before = firstTokenAt(tokens, offset);
+    const stack = [];
+    for (let index = 0; index < before; index++) {
+        const value = tokens[index].value;
+        if (['(', '[', '{'].includes(value)) stack.push(index);
+        else if ([')', ']', '}'].includes(value)) {
+            const opener = { ')': '(', ']': '[', '}': '{' }[value];
+            for (let cursor = stack.length - 1; cursor >= 0; cursor--) {
+                if (tokens[stack[cursor]].value === opener) { stack.length = cursor; break; }
+            }
+        }
+    }
+    const primaryStart = endIndex => {
+        let cursor = endIndex;
+        while (cursor >= 0) {
+            const token = tokens[cursor];
+            if (['identifier', 'system', 'macro'].includes(token.kind)) return cursor;
+            if (token.value === ')' || token.value === ']') {
+                const match = model.delimiterPairs.get(cursor);
+                if (match === undefined) return -1;
+                const before = tokens[match - 1];
+                if (before && ['identifier', 'system', 'macro'].includes(before.kind)) { cursor = match - 1; continue; }
+                return match;
+            }
+            return -1;
+        }
+        return -1;
+    };
+    let namedArgument = null;
+    for (let position = stack.length - 1; position >= 0; position--) {
+        const openIndex = stack[position];
+        if (tokens[openIndex].value !== '(') continue;
+        const previous = tokens[openIndex - 1];
+        const previous2 = tokens[openIndex - 2];
+        const previous3 = tokens[openIndex - 3];
+        if (previous?.kind === 'identifier' && previous2?.value === '.' && previous3 && ['(', ','].includes(previous3.value)) {
+            if (namedArgument === null) namedArgument = previous.value;
+            continue;
+        }
+        if (!previous) continue;
+        if (!['identifier', 'system', 'macro'].includes(previous.kind) && ![')', ']'].includes(previous.value)) continue;
+        let start = primaryStart(openIndex - 1);
+        if (start < 0) continue;
+        while (start > 0 && ['.', '::'].includes(tokens[start - 1].value)) {
+            const receiver = primaryStart(start - 2);
+            if (receiver < 0) break;
+            start = receiver;
+        }
+        const callee = model.text.slice(tokens[start].start, tokens[openIndex - 1].end).trim();
+        if (!callee) continue;
+        if (!callee.includes('.') && !callee.includes('::') && CALL_KEYWORDS.has(callee)) return null;
+        let depth = 0, commas = 0;
+        for (let index = openIndex + 1; index < before; index++) {
+            const value = tokens[index].value;
+            if (['(', '[', '{'].includes(value)) depth++;
+            else if ([')', ']', '}'].includes(value)) depth--;
+            else if (value === ',' && depth === 0) commas++;
+        }
+        return { callee, openIndex, activeParameter: commas, namedArgument };
+    }
+    return null;
+}
+
+module.exports = { tokenize, matchDelimiters, splitTopLevel, parseDocument, contextAt, callAt };

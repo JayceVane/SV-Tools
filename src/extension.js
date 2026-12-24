@@ -79,7 +79,7 @@ function activate(context) {
     const dependencies = { vscode, loadNativeModule, reportNativeMissing, sourceCatalog };
     const { formatDocument } = createFormatter(dependencies);
     const languageProviders = createLanguageProviders(dependencies);
-    const { provideDocumentSymbols, provideDefinition, provideCompletionItems, provideHover } = languageProviders;
+    const { provideDocumentSymbols, provideDefinition, provideCompletionItems, provideSignatureHelp, provideHover } = languageProviders;
     context.subscriptions.push({ dispose: languageProviders.dispose });
     const editorCommands = createEditorCommands(dependencies);
     const designNotes = createDesignNotes(vscode);
@@ -134,6 +134,9 @@ function activate(context) {
         );
         context.subscriptions.push(
             vscode.languages.registerCompletionItemProvider(lang, { provideCompletionItems }, '.', ':', '`', '$', '"', '/')
+        );
+        context.subscriptions.push(
+            vscode.languages.registerSignatureHelpProvider(lang, { provideSignatureHelp }, '(', ',')
         );
         context.subscriptions.push(
             vscode.languages.registerHoverProvider(lang, {

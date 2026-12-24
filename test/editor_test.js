@@ -320,3 +320,15 @@ test('跨文件定义检索排除电路临时文件，避免打开快照触发�
         assert.equal(searches[0].exclude, require('../src/workspace/source-policy').SOURCE_EXCLUDE_GLOB);
     } finally { providers.dispose(); }
 });
+
+test('语言提供器暴露签名帮助方法并与补全共享释放', () => {
+    const { createLanguageProviders } = require('../src/editor/language');
+    const vscode = {
+        Position: class { constructor(line, character) { Object.assign(this, { line, character }); } },
+        Location: class { constructor(uri, position) { Object.assign(this, { uri, position }); } },
+        workspace: { textDocuments: [], getConfiguration: () => ({ get: (_key, fallback) => fallback }) }
+    };
+    const providers = createLanguageProviders({ vscode, loadNativeModule: () => null });
+    assert.equal(typeof providers.provideSignatureHelp, 'function');
+    providers.dispose();
+});
