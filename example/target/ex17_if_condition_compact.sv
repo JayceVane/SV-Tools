@@ -1,5 +1,5 @@
 module if_condition_demo #(parameter int WIDTH=8);
-    int err_cnt=0;
+    int err_cnt = 0;
 
     task automatic check(input logic [WIDTH-1:0] req, input logic [WIDTH-1:0] grant);
         int i = 0;

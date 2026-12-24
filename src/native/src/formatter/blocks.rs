@@ -241,6 +241,11 @@ impl Engine {
         // 语句级赋值运算符对齐（语句块内逐条流式写出，此处统一后处理）：
         // "arbase<=expr;" / "arvalid<=expr;" → '<=' 列对齐（ex3 的 for 体）
         if !self.options.reindent_only() {
+            session.buffer.output = crate::align::call::align_named_calls(
+                &session.buffer.output,
+                &self.options,
+                &self.indent,
+            );
             session.buffer.output = crate::align::assign::align_stmt_ops(
                 &session.buffer.output,
                 &self.options,

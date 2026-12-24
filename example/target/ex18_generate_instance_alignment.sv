@@ -5,10 +5,10 @@ module generate_instance_alignment (
     input  logic [7:0]  data_i,
     output wire  [7:0]  data_o
 );
-    logic [7:0] data_q;
-    logic [7:0] sampled_q;
-    logic pending;
-    wire [7:0] delayed_data;
+    logic [7:0] data_q      ;
+    logic [7:0] sampled_q   ;
+    logic       pending     ;
+    wire  [7:0] delayed_data;
 
     generate
         always @(posedge clk) begin

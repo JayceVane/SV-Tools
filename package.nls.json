@@ -10,7 +10,7 @@
   "cfg.indentStyle.desc": "Indentation style",
   "cfg.stripEmptyLine.desc": "Strip empty lines introduced when aligning port/parameter lists",
   "cfg.maxConsecutiveEmptyLines.desc": "Maximum consecutive empty lines allowed (0 = keep none where allowed, -1 = leave blank lines untouched)",
-  "cfg.instAlignPort.desc": "Align instance ports",
+  "cfg.instAlignPort.desc": "Align instance ports and task/function named call arguments",
   "cfg.ignoreTick.desc": "Ignore preprocessor directives for indentation",
   "cfg.importSameLine.desc": "Keep import on same line as module declaration",
   "cfg.alignComma.desc": "Align comma/semicolon",
