@@ -480,14 +480,18 @@ pub fn wave_sample(handle: Option<i64>, file: Option<String>, clock: String, edg
         ids.iter().filter_map(|id| session.trace.vars.iter().find(|v| &v.id == id).cloned()).collect()
     };
     let picked_refs: Vec<&wave::WaveVar> = picked.iter().collect();
-    // --where 条件：先解析成结构化条件，信号对信号的右值在这里确定。
+    // --where 条件：每个参数可含 &&/||/括号；多个参数之间按 AND 组合。
     let where_texts = r#where.unwrap_or_default();
-    let parsed: Vec<wave::WaveWhere> = where_texts
+    let parsed: Vec<wave::WhereExpr> = where_texts
         .iter()
-        .map(|text| wave::parse_where(text))
+        .map(|text| wave::parse_where_expression(text))
         .collect::<std::result::Result<_, _>>()
         .map_err(wave_error)?;
-    let conditions = wave::resolve_where(&session.trace.vars, &parsed).map_err(wave_error)?;
+    let mut resolved = Vec::new();
+    for expression in &parsed {
+        resolved.push(wave::resolve_where_expression(&session.trace.vars, expression).map_err(wave_error)?);
+    }
+    let conditions = wave::ResolvedWhereExpr::And(resolved);
     let end = session.trace.end_time;
     let to = to.unwrap_or(end);
     let from = from.unwrap_or(-1);
@@ -495,7 +499,7 @@ pub fn wave_sample(handle: Option<i64>, file: Option<String>, clock: String, edg
         return Err(Error::from_reason("--from 必须早于 --to"));
     }
     // 有 where 时默认页更小（与 JS 的 50 一致），无 where 时沿用 256。
-    let default_limit = if conditions.is_empty() { 256 } else { 50 };
+    let default_limit = if where_texts.is_empty() { 256 } else { 50 };
     let limit = (limit.unwrap_or(default_limit) as usize).min(MAX_SAMPLES as usize);
     let (scanned, matched, next, samples) = wave::sample(session, &clock_var, &edge, &picked_refs, &conditions, from, to, limit).map_err(wave_error)?;
     serde_json::to_string(&serde_json::json!({

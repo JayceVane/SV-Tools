@@ -368,7 +368,8 @@ async function glitches(trace,input) {
         complete,truncated:!complete,matched:raw.series.reduce((sum,series)=>sum+series.matched,0),matchedIsExact:complete,
         series:raw.series,evidence,
         semantics:{scope:'recorded-same-timestamp-transitions',recordIndex:'per-signal-record-order',schedulerDeltaIndices:false,
-            crossSignalOrdering:false,physicalPulseWidths:false,recordingCompleteness:'unknown',absenceProvesNoGlitches:false,acceptance:false},
+            crossSignalOrdering:false,physicalPulseWidths:false,recordingCompleteness:'unknown',absenceProvesNoGlitches:false,acceptance:false,
+            limitationSummary:'仅基于记录中同一时间戳的多次变化；不推断调度器 delta 序号、跨信号顺序或物理脉冲宽度，记录完整性未知，零命中不证明无毛刺，不作为验收通过依据。'},
         stats:trace.stats
     });
 }
@@ -440,26 +441,39 @@ async function sample(trace, input) {
     const clockEdge = input.clockEdge || 'rise';
     if (!['rise', 'fall', 'both'].includes(clockEdge)) fail('INVALID_ARGUMENT', '--clock-edge 必须为 rise|fall|both');
     const clockIds = resolveIds(trace.meta.vars, [input.clock]);
+    const requestedNames = String(input.signals || '').split(',').map(name => name.trim()).filter(Boolean);
+    if (!requestedNames.length) fail('INVALID_ARGUMENT', '需要 --signals <信号1,信号2...>');
     const ids = requireSignals(trace, input);
     const names = displayPaths(trace.meta);
+    const paths = requestedNames.map(name => {
+        const id = resolveIds(trace.meta.vars, [name])[0], variable = names.get(id);
+        return { requestedPath: name, canonicalPath: variable.path, path: variable.path, id };
+    });
     const to = parseTick(trace, input.to ?? trace.meta.endTime, '--to');
     const from = input.from === undefined ? -1 : parseTick(trace, input.from, '--from') - 1;
     if (from >= to) fail('INVALID_ARGUMENT', '--from 必须早于 --to');
     const conditions = input.where || [];
     const limit = Math.min(input.limit || (conditions.length ? 50 : 256), 4096);
-    // 条件信号由 Rust 按需加载，与输出列无关；同一实现负责条件、采样及分页。
+    // 条件信号由 Rust 按需加载，与输出列无关；同一实现负责条件（含 &&/||/括号）、采样及分页。
     const raw = call(() => nativeApi().waveSample(trace.handle, null, pathOf(trace, clockIds[0]),
         clockEdge, ids.map(id => pathOf(trace, id)).join(','), from, to, limit, conditions));
     return result('wave.sample', {
         file: trace.file, clock: names.get(clockIds[0]).path, clockEdge, sampling: 'timestamp_end',
         from: tickString(from + 1), to: tickString(to),
         timescale: trace.meta.timescale || null, ...(conditions.length ? { where: conditions } : {}),
+        paths,
         scannedEdges: raw.scannedEdges, matched: raw.matched, truncated: raw.next !== null,
         next: raw.next === null ? null : tickString(Number(raw.next) + 1),
-        samples: raw.samples.map(point => ({ t: point.t, values: Object.fromEntries(ids.map(id => {
-            const variable = names.get(id);
-            return [variable.path, decodedValue(point.values[pathOf(trace, id)]?.bits ?? null, variable)];
-        })) })),
+        samples: raw.samples.map(point => {
+            const values = Object.fromEntries(ids.map(id => {
+                const variable = names.get(id);
+                return [variable.path, decodedValue(point.values[pathOf(trace, id)]?.bits ?? null, variable)];
+            }));
+            // 请求路径与规范路径同时提供；别名请求不再依赖后处理脚本做后缀匹配。
+            for (const item of paths) if (!Object.hasOwn(values, item.requestedPath))
+                values[item.requestedPath] = values[item.path] ?? null;
+            return { t: point.t, values };
+        }),
         stats: trace.stats
     });
 }

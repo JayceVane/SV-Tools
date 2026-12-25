@@ -10,6 +10,16 @@ All notable changes to the SystemVerilog VSCode Extension will be documented in 
 - `vivado hw probes` 读取同次实现的探针文件，`vivado hw capture` 按 ILA 条件触发采集：最多 4 个条件，用 `AND`、`OR`、`NAND`、`NOR` 组合，不设条件即实时采集。采集结果在面板内置的波形查看器中打开，并保存 CSV、VCD 与回执；样本序号、深度和触发行核对通过才判成功。
 - `vivado hw vio list/read/write/pulse` 读取、写入 VIO 探针并发出单比特脉冲，回执保留写入前的值、请求值与回读值。采集前可以先武装 ILA，再发出并恢复脉冲。面板内的操作复用常驻 Vivado 会话，CLI 的每条命令仍是独立批处理。
 
+### Agent 交付与调试链路
+
+- 验证引擎路由公开 `iverilog`/`xsim` 适配器列表与入口；`doctor` 返回 `engines`、`verificationAdapters`、`verificationEngines`，未启用引擎的失败列出可用引擎和入口。`simulate` 省略 `--engine` 时从验证计划解析，并支持注册适配器的 `run` 路由。
+- 省略 `--fileset` 时按 `--file` 成员和 `--top` 自动匹配文件集，歧义与 `FILE_NOT_IN_CONTEXT` 返回候选文件集和建议命令；绑定 `simulate` 按 `--configuration` 自动带入参数并核对显式 `--parameter`，冲突给出期望/实际值。仿真注入 `SVTOOLS_WORKSPACE`/`SVTOOLS_WORKDIR` 环境与 plusarg，清单和收据记录 `environment`/`plusargs`。
+- 新增只读 `design plan-lint` 检查源码覆盖、架构绑定、验证计划来源/覆盖目标与准备状态（`--strict` 提升 warning）；新增 `design evidence init/collect` 生成模板并汇总多轮运行清单、阶段日志、ΔCycle 报告与证据索引，保留缺口与补充证据。
+- 需求支持 `method`（`simulation`/`synthesis`/`measurement`/`review`/`source-audit`），用例门槛只强制 simulation 需求，非仿真需求以证据 `supplemental[]` 绑定；计划或模块支持 `singleAgent`，进展显式返回 `independentActors=false`，actor 标签不代表独立复审。
+- 新增只读、工具无关的 `coverage review-lint`，校验覆盖率审阅的目标、缺口、豁免、复验和证据引用，可用 `--coverage` 交叉核对实际值。
+- `design export` 显式 `--out` 默认相对调用目录，新增 `--out-relative cwd|workspace` 与 `--force`，目标已存在且无 `--force` 返回 `EEXIST`。
+- `wave sample --where` 支持 `&&`/`||`/括号组合，返回 `paths[]`（`requestedPath`/`canonicalPath`）并在别名采样值中保留请求路径；`wave glitches` 的 `semantics` 增加 `limitationSummary`。
+
 ### 设计快照与影响分析
 
 - 新增 `design snapshot`：为当前设计候选保存计划、架构、设计说明、输入及可选一轮仿真运行的受限副本到 `.svtools/agent/snapshots/<name>/`，拒绝覆盖；运行产物缺失或哈希不一致记入 `missing[]`。

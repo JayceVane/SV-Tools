@@ -12,7 +12,8 @@ const { renderGroupDiagrams } = require('./architecture-group');
 const { escape, code, pageName, chapterNumber, sourceLink, designDocument, portTable, renderModuleSymbol, interfaceDetails, signalEnds, connectionPreview } = require('./architecture-details');
 const { walkthrough, clockNetworks } = require('./architecture-reading');
 const { printPdf } = require('./note-export');
-const { create } = require('./workflow-files');
+const { create, safePath } = require('./workflow-files');
+const { createContainedDirectories } = require('./scaffold-paths');
 
 const stubOutput = (page, item) => page.empty && item.code === 'UNDRIVEN_OUTPUT';
 const diagnosticItems = items => items.map(item => `<li>${item.code ? code(item.code) + ' ' : ''}${escape(item.message || item)}</li>`).join('');
@@ -157,7 +158,36 @@ async function renderArchitectureBook(book, modes, { print = false } = {}) {
             <div class="connection-panel-body"></div></aside>${previews.join('')}<script>${hoverScript}</script><script>${groupScript}</script><script>${script}</script>`}</body></html>`;
 }
 
-async function exportArchitecture(loaded, format, { out, browser, modes } = {}) {
+/** 写入导出目标；工作区模式保留路径/链接检查，cwd 模式允许写到调用目录及其子目录。 */
+async function writeExport(destination, content, { force = false, workspaceRoot = null } = {}) {
+    let file = destination;
+    if (workspaceRoot) {
+        const relative = path.relative(workspaceRoot, destination);
+        if (!relative || relative === '..' || relative.startsWith('..' + path.sep) || path.isAbsolute(relative))
+            fail('INVALID_PATH', '导出路径必须位于架构工作区内', { file: destination });
+        file = await safePath(workspaceRoot, relative, { missing: true });
+        await createContainedDirectories(path.dirname(file), workspaceRoot);
+    } else {
+        await fs.mkdir(path.dirname(file), { recursive: true });
+        file = path.join(await fs.realpath(path.dirname(file)), path.basename(file));
+    }
+    const existing = await fs.lstat(file).catch(error => { if (error.code === 'ENOENT') return null; throw error; });
+    if (existing) {
+        if (existing.isSymbolicLink() || !existing.isFile())
+            fail('INVALID_ARGUMENT', 'design export 的 --out 目标必须为普通文件：' + file, { file });
+        if (!force) fail('EEXIST', '导出文件已存在，使用 --force 覆盖：' + file, { file });
+        await fs.writeFile(file, content);
+    } else {
+        try { await fs.writeFile(file, content, { flag: 'wx' }); }
+        catch (error) {
+            if (error.code === 'EEXIST') fail('EEXIST', '导出文件已存在，使用 --force 覆盖：' + file, { file });
+            throw error;
+        }
+    }
+    return file;
+}
+
+async function exportArchitecture(loaded, format, { out, browser, modes, outRelative = 'workspace', force = false } = {}) {
     if (format !== 'html' && format !== 'pdf') throw new Error('架构导出格式必须为 HTML 或 PDF。');
     await assertBookCurrent(loaded);
     const html = await renderArchitectureBook(loaded.book, modes, { print: format === 'pdf' });
@@ -175,22 +205,31 @@ async function exportArchitecture(loaded, format, { out, browser, modes } = {}) 
         }
     }
     await assertBookCurrent(loaded);
-    const destination = out || `.svtools/agent/architecture/${loaded.book.revision.slice(0, 12)}-${randomUUID().slice(0, 8)}/architecture.${format}`;
-    return create(loaded.snapshot.context.workspace, destination, content);
+    const workspace = loaded.snapshot.context.workspace;
+    if (!out) {
+        return create(workspace, `.svtools/agent/architecture/${loaded.book.revision.slice(0, 12)}-${randomUUID().slice(0, 8)}/architecture.${format}`, content);
+    }
+    if (outRelative !== 'cwd' && outRelative !== 'workspace') throw new Error('outRelative 必须为 cwd 或 workspace');
+    const base = outRelative === 'cwd' ? process.cwd() : workspace;
+    const destination = path.resolve(base, out);
+    return writeExport(destination, content, { force, workspaceRoot: outRelative === 'workspace' ? workspace : null });
 }
 
 async function exportFromCli(input) {
     const format = input.imageFormat ?? 'html';
     if (!input.workspace || !input.top) fail('INVALID_ARGUMENT', 'design export 需要伪 SystemVerilog 的 --workspace 和 --top');
     if (!['html', 'pdf'].includes(format)) fail('INVALID_ARGUMENT', 'design export 的 --format 需要 html 或 pdf');
-    if (input.out !== undefined && path.extname(input.out).toLowerCase() !== '.' + format) {
+    if (input.out !== undefined && (typeof input.out !== 'string' || !input.out.trim() || path.extname(input.out).toLowerCase() !== '.' + format)) {
         fail('INVALID_ARGUMENT', 'design export 的 --out 必须是扩展名为 .' + format + ' 的文件路径');
     }
+    const outRelative = input.outRelative ?? 'cwd';
+    if (!['cwd', 'workspace'].includes(outRelative)) fail('INVALID_ARGUMENT', 'design export 的 --out-relative 需要 cwd 或 workspace');
+    if (input.outRelative !== undefined && input.out === undefined) fail('INVALID_ARGUMENT', 'design export 的 --out-relative 仅与 --out 一起使用');
     if (input.engine !== undefined && input.engine !== 'struct') fail('INVALID_ARGUMENT', 'design export 使用 struct 结构前端');
 
     const snapshot = await resolveContext(input, { requireVirtualWorkspace: true });
     const loaded = await buildArchitectureBook(snapshot);
-    const file = await exportArchitecture(loaded, format, { out: input.out, browser: input.browser });
+    const file = await exportArchitecture(loaded, format, { out: input.out, browser: input.browser, outRelative, force: Boolean(input.force) });
     const content = await fs.readFile(file);
     const artifact = { kind: 'document', format, path: file, sha256: hash(content), bytes: content.length };
     const { book } = loaded;
@@ -200,7 +239,9 @@ async function exportFromCli(input) {
         interfaceCount: book.pages.reduce((count, page) => count + page.links.filter(link => link.kind === 'interface').length, 0),
         sourceFiles: snapshot.context.files.map(({ path: file, sha256 }) => ({ path: path.relative(snapshot.context.workspace, file).split(path.sep).join('/'), sha256 })),
         designDocs: loaded.designDocs,
-        limitations: book.issues, ...artifact
+        limitations: book.issues,
+        out: input.out === undefined ? null : { requested: input.out, relativeTo: outRelative, path: file, forced: Boolean(input.force) },
+        ...artifact
     }, snapshot.context, diagnostics, [artifact]);
 }
 

@@ -19,10 +19,11 @@
 
 ```powershell
 svtools-agent design export --workspace <architecture-workspace> --top architecture_top --format html --out architecture.html
+svtools-agent design export --workspace <architecture-workspace> --top architecture_top --format html --out docs/architecture.html --out-relative workspace --force
 svtools-agent design export --workspace <architecture-workspace> --top architecture_top --format pdf --out architecture.pdf
 ```
 
-默认 HTML，PDF 使用 Edge、`SVTOOLS_PDF_BROWSER` 或 `--browser <exe>`。`--out` 取工作区内路径，后缀与格式一致，同名文件需另选；省略时写入 `.svtools/agent/architecture/`。判定用 `data.revision`、`data.sourceFiles`、`artifacts[].sha256`，并核对 `data.limitations[]`。导出成功只表示文档已生成，结构与功能结论另行核对。
+默认 HTML，PDF 使用 Edge、`SVTOOLS_PDF_BROWSER` 或 `--browser <exe>`。`--out` 后缀与格式一致；省略时写入工作区内 `.svtools/agent/architecture/<快照前缀>-<后缀>/architecture.<格式>`。显式 `--out` 默认相对调用目录（`--out-relative cwd`），加 `--out-relative workspace` 改为相对架构工作区且要求路径留在工作区内。目标已存在默认返回 `EEXIST`，显式 `--force` 才覆盖普通文件；链接、目录或越界路径仍拒绝。判定用 `data.revision`、`data.sourceFiles`、`artifacts[].sha256` 与 `data.out{requested,relativeTo,path,forced}`，并核对 `data.limitations[]`。导出成功只表示文档已生成，结构与功能结论另行核对。
 
 ## 结构快照与静态投影
 

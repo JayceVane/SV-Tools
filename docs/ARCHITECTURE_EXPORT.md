@@ -57,14 +57,14 @@ CLI 的 `design export` 使用 `struct` 结构前端，需显式指定 `--worksp
 在 SVTools 仓库根目录运行以下命令。示例将 `architecture.html` 保存到 `example/struct-packet-hub` 工作区。
 
 ```powershell
-node src/cli/main.js design export --workspace example/struct-packet-hub --top packet_hub --format html --out architecture.html
+node src/cli/main.js design export --workspace example/struct-packet-hub --top packet_hub --format html --out architecture.html --out-relative workspace
 ```
 
 | 参数 | 规则 |
 | --- | --- |
 | `--format html\|pdf` | 默认 `html`。 |
-| `--out <文件>` | 路径必须在输入工作区内，扩展名与格式一致。可创建父目录，已有文件会返回 `EEXIST`。 |
-| 省略 `--out` | 生成 `.svtools/agent/architecture/<快照前12位>-<随机后缀>/architecture.<格式>`。查看器使用此规则。 |
+| `--out <文件>` | 扩展名与格式一致。CLI 默认相对调用目录（`--out-relative cwd`）；`--out-relative workspace` 要求路径位于输入架构工作区内。可创建父目录，已有文件返回 `EEXIST`，显式 `--force` 才覆盖普通文件。 |
+| 省略 `--out` | 生成工作区内 `.svtools/agent/architecture/<快照前12位>-<随机后缀>/architecture.<格式>`。查看器使用此规则。 |
 | `--browser <exe>` | PDF 打印程序。查找顺序为显式参数、`SVTOOLS_PDF_BROWSER`、Windows 的 Edge 安装路径。 |
 
 HTML 由 Node.js 生成。ELK 给出卡片和连线的位置，SVTools 渲染为 SVG，再把 SVG、CSS、脚本、分组图和接口预览一起嵌进单个 HTML 文件。浏览器打开报告后只负责呈现和交互，离线可用。

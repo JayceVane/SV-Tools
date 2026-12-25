@@ -16,6 +16,10 @@
 
 `verification-plan` 角色可在 RTL 提交前准备计划、TB 与参考模型，独立于设计领取。`verificationPlan` 固定必跑配置、种子、用例、比较次数及场景计数；绑定候选的 `simulate` 自动返回原始运行清单和收据。CDC profile 额外要求 CDC/RDC 专项报告。计划可声明模块、子系统或工程验收，进展页分别展示范围，集成任务依赖已核验模块。
 
+`design plan-lint --module <id>` 只读核对计划、模块源码、架构绑定、验证计划来源和准备状态；`--strict` 将 warning 提升为失败。`design evidence init` 生成带缺口的证据模板，`design evidence collect` 汇总多轮真实运行清单与收据、包装阶段日志、执行 ΔCycle 并保留缺口，避免手填候选、参数和哈希。需求可声明 `method=simulation|synthesis|measurement|review|source-audit`，缺省为 simulation；模块用例门槛只强制 simulation 需求，非仿真需求须在证据 `supplemental[]` 中以文件哈希绑定。计划或模块可声明 `singleAgent=true`，进展会显式提示 actor 标签不代表真实独立复审。
+
+覆盖率审阅可用只读 `coverage review-lint --file <review.json> [--coverage <coverage.json>]` 校验目标、缺口、豁免、复验和证据引用；它不调用商业覆盖率工具，也不替代人工审阅。
+
 旧 schemaVersion=1 计划仍可读取；证据校验升级后，旧核验记录需预检、补齐所缺身份和配置，再重新提交与复核。当前仍不聚合跨工作树状态或自动启动 Agent；文件身份和声明检查不能替代功能验证。
 
 本批实际验证与剩余范围见 [验证记录](V4_2_M5_WORKFLOW_VALIDATION.md)。

@@ -30,6 +30,8 @@ svtools-agent design tasks --workspace <rtl-root>
 
 生成 `svtools.design.json` 和同名 Markdown 架构报告，默认拒绝覆盖，两份纳入 RTL 工程版本管理。计划变更时直接编辑 `svtools.design.json`（`design plan` 不覆盖既有文件），再运行 `design plan-report --workspace <rtl-root> --force` 重生成同名报告。非默认计划用 `--plan <relative.json>`；插件用 `svtools.design.planFile` 相对所选工程根目录查找。
 
+`design plan-lint --module <id> [--strict]` 只读检查模块源码是否存在且被项目覆盖、架构绑定是否过期、验证计划 sources/覆盖目标/准备状态是否一致；`data.ready`/`strictReady`/`issues[]` 给出缺口，`--strict` 下 warning 也退出 1。它不修改计划或候选，也不替代运行验证。
+
 已有 `design scaffold` 规格可附加 `workflow` 对象（id/title/overview/clocks/resets/requirements/modules），`workflow.modules` 按 `name` 关联骨架模块并补职责、需求、检查与 deltaSignals。骨架默认共享 `rtl/<top>.sv`，并发编辑会串行；按模块分开源码后更新清单。分层架构文档的伪 SV、接口契约和来源映射按 `svtools-design` 准备。
 
 ### 架构版本交接
@@ -86,7 +88,7 @@ if ($LASTEXITCODE -ne 0) { throw ($deltaJson -join "`n") }
 [IO.File]::WriteAllText((Join-Path $run.data.workDir 'delta.json'), ($deltaJson -join "`n"))
 ```
 
-1. 保留本轮 `data.runManifest` 和 `data.receipts.compile/simulation`，直接引用其路径与 SHA-256；命令、工具版本和日志取原始阶段记录，不重填候选、参数、种子或输入摘要。失败时也保留已生成的记录，按[结果判读](../../svtools-agent/references/core-cli.md#结果判读)处理。
+1. 保留本轮 `data.runManifest` 和 `data.receipts.compile/simulation`，直接引用其路径与 SHA-256；命令、工具版本和日志取原始阶段记录，不重填候选、参数、种子或输入摘要。失败时也保留已生成的记录，按[结果判读](../../svtools-agent/references/core-cli.md#结果判读)处理。首次可用 `design evidence init --module <id>` 生成带缺口的模板，再用 `design evidence collect --module <id> --run <run.json> --run <run.json>...` 汇总多轮清单、包装阶段日志并运行 ΔCycle；工具不会替未处置 finding 填 resolved，缺失项保留在 `missing[]`/`issues[]`，已有 `supplemental[]` 会保留并复核。
 2. 按[交付细则](delivery.md#模块验证报告必须包含-δcycle-排查)完成计划信号／窗口的全部分页和逐项处置。每个 finding 的 `signal`、整数 tick `t`、`status=resolved` 与 reason 须引用实际分析和复验证据；未解释的命中不能填 resolved。
 3. 汇总证据索引，完整字段见[证据索引模板](schemas/evidence-index.json)。`inputs` 取当前 candidateInputs，`verificationInputs` 取运行收据 inputs 中不属于设计输入的部分；路径为工作区相对路径，SHA-256 来自实际文件。多配置／种子按[验证矩阵](verification.md#从实际仿真取得自动收据)汇总，不能只交一轮。
 4. 用第 2 节的 `design evidence` 预检，再提交验证，由主 Agent 审阅原始日志、独立期望和瞬态处置后 `design review`。交付前核对 `designCurrent=true`、`verification=accepted`，归档架构绑定、交付物与原始运行，均指向同一候选。
@@ -99,7 +101,7 @@ if ($LASTEXITCODE -ne 0) { throw ($deltaJson -join "`n") }
 
 已登记的 RTL 源码、计划接口契约、架构绑定或设计说明变化会使设计候选过期；验证输入、日志、报告或波形变化会使验证过期；依赖候选改变会连带撤销下游当前性。历史阶段继续保留，核验通过计数只统计当前证据。触碰产物元数据也可能要求复验。
 
-这是 **local-artifact-validation**：检查本地声明、哈希、需求用例索引与当前文件的一致性，不认证谁实际执行过工具，不验证参考模型正确性，不证明功能完整。`functionalProof=false`，波形 `recordingCompleteness=unknown`。主 Agent 仍须审查原始日志与实际行为；actor 名不同也不证明独立执行。当前记录限定同一工作区路径，尚不汇总不同 worktree 的任务；跨树结果先集成到该工作区再生成候选和证据。
+这是 **local-artifact-validation**：检查本地声明、哈希、需求用例索引与当前文件的一致性，不认证谁实际执行过工具，不验证参考模型正确性，不证明功能完整。`functionalProof=false`，波形 `recordingCompleteness=unknown`。主 Agent 仍须审查原始日志与实际行为；actor 名不同也不证明独立执行。计划或模块可声明 `singleAgent=true`，此时进展返回 `independentActors=false` 与明确提示，不得据此宣称独立复审。需求可用 `method` 区分 `simulation|synthesis|measurement|review|source-audit`（缺省 simulation）；模块用例只强制 simulation 需求，非仿真需求通过证据 `supplemental[]` 以文件和哈希绑定。当前记录限定同一工作区路径，尚不汇总不同 worktree 的任务；跨树结果先集成到该工作区再生成候选和证据。
 
 ## 错误码与判定
 

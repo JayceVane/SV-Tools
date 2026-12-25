@@ -80,9 +80,12 @@ async function progressFrom(ctx){
         const verified = current && !staleReason;
         const stage=item.stage||'planned';
         const verification=!item.verification?'not_run':!verified?'stale':!item.verification.valid?'failed':stage==='accepted'?'accepted':'submitted';
+        const singleAgent=Boolean(module.singleAgent||ctx.plan.singleAgent);
         modules.push({...module,stage,designCurrent:current,verification,staleReason,candidateId:item.candidate?.id||null,owner:item.claim?{actor:item.claim.actor,role:item.claim.role}:null,
             designActor:item.designActor||null,verificationActor:item.verificationActor||null,reviewActor:item.reviewActor||null,
-            independentActors:Boolean(item.designActor&&item.verificationActor&&item.designActor!==item.verificationActor),reason:item.reason||item.verification?.issues?.map(issue=>issue.message).join('；')||'',
+            singleAgent,independentActors:Boolean(!singleAgent&&item.designActor&&item.verificationActor&&item.designActor!==item.verificationActor),
+            ...(singleAgent?{independenceWarning:'singleAgent 标记：actor 标签仅表示协作分工，不代表真实独立复审'}:{}),
+            reason:item.reason||item.verification?.issues?.map(issue=>issue.message).join('；')||'',
             preparation:item.preparationClaim?'claimed':prepared?'submitted':item.preparation?'stale':'not_run',preparationOwner:item.preparationClaim?.actor||null,preparationActor:item.preparationActor||null,
             artifacts:[...(item.candidate?.report?[item.candidate.report]:[]),...(item.preparation?.report?[item.preparation.report]:[]),...(item.verification?.artifacts||[])].map(({path,sha256})=>({path,sha256})),
             candidateInputs:item.candidate?.inputs?.map(({path,sha256})=>({path,sha256}))||[]});
@@ -91,8 +94,10 @@ async function progressFrom(ctx){
     for(const module of modules){module.blockedBy=module.dependencies.filter(dep=>{const target=map.get(dep.module);return dep.gate==='submitted'?!target.designCurrent:target.verification!=='accepted';}).map(dep=>dep.module);}
     return {planId:ctx.plan.id,title:ctx.plan.title,top:ctx.plan.top,planFile:ctx.planFile,revision:ctx.state.revision,root:ctx.root,modules,
         summary:{total:modules.length,designSubmitted:modules.filter(module=>module.designCurrent).length,accepted:modules.filter(module=>module.verification==='accepted').length,
-            stale:modules.filter(module=>(module.candidateId&&!module.designCurrent)||module.verification==='stale').length,active:modules.filter(module=>module.owner).length,blocked:modules.filter(module=>module.blockedBy.length).length},
+            stale:modules.filter(module=>(module.candidateId&&!module.designCurrent)||module.verification==='stale').length,active:modules.filter(module=>module.owner).length,blocked:modules.filter(module=>module.blockedBy.length).length,
+            singleAgent:modules.filter(module=>module.singleAgent).length},
         acceptance:{level:ctx.plan.acceptanceLevel||'module',ready:modules.every(module=>module.verification==='accepted'),levels:Object.fromEntries(['module','subsystem','system'].map(level=>[level,{total:modules.filter(module=>(module.level||'module')===level).length,accepted:modules.filter(module=>(module.level||'module')===level&&module.verification==='accepted').length}]))},
+        independenceNotice:'actor 标签是本地协作标签，不代表真实独立复审；单 Agent 分阶段执行请以 singleAgent 标记披露。',
         scope:'current-workspace',evidenceTrust:'local-artifact-validation',history:(ctx.state.history||[]).slice(-100)};
 }
 async function planReport(input){

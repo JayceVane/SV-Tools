@@ -1536,7 +1536,7 @@ pub fn sample(
     clock: &WaveVar,
     edge: &str,
     ids: &[&WaveVar],
-    conditions: &[ResolvedWhere],
+    conditions: &ResolvedWhereExpr,
     from: i64,
     to: i64,
     limit: usize,
@@ -1588,8 +1588,10 @@ pub fn sample(
     let scanned = edge_times.len();
     // 条件里引用的信号必须一并加载求值，即便它们不在输出列。
     // 带上 packed_source：逐位 dump 展开的信号求值时也要先切片。
+    let mut atoms: Vec<&ResolvedWhere> = Vec::new();
+    conditions.collect_atoms(&mut atoms);
     let mut condition_ids: Vec<(String, u32, Option<PackedSource>)> = Vec::new();
-    for condition in conditions {
+    for condition in atoms {
         if !condition_ids.iter().any(|(id, _, _)| *id == condition.variable_id) {
             condition_ids.push((
                 condition.variable_id.clone(),
@@ -1611,7 +1613,7 @@ pub fn sample(
         if !conditions.is_empty() {
             let raw = bits_at(session, &condition_ids, *time as i64);
             let values: HashMap<String, Option<String>> = raw.into_iter().collect();
-            if !evaluate_where(conditions, &values) {
+            if !evaluate_where_expression(conditions, &values) {
                 continue;
             }
         }
@@ -1688,6 +1690,108 @@ pub fn parse_where(text: &str) -> WaveResult<WaveWhere> {
         ));
     }
     Ok(WaveWhere { name, operator: operator.to_string(), literal })
+}
+
+/// 组合条件表达式：原子条件、`&&`、`||` 与括号。
+#[derive(Debug, Clone)]
+pub enum WhereExpr {
+    Atom(WaveWhere),
+    And(Box<WhereExpr>, Box<WhereExpr>),
+    Or(Box<WhereExpr>, Box<WhereExpr>),
+}
+
+struct WhereParser<'a> {
+    text: &'a str,
+    index: usize,
+}
+
+impl<'a> WhereParser<'a> {
+    fn skip_ws(&mut self) {
+        while let Some(character) = self.text[self.index..].chars().next() {
+            if !character.is_ascii_whitespace() {
+                break;
+            }
+            self.index += character.len_utf8();
+        }
+    }
+    fn starts(&self, token: &str) -> bool {
+        self.text[self.index..].starts_with(token)
+    }
+    fn parse_or(&mut self) -> WaveResult<WhereExpr> {
+        let mut left = self.parse_and()?;
+        loop {
+            self.skip_ws();
+            if self.starts("||") {
+                self.index += 2;
+                let right = self.parse_and()?;
+                left = WhereExpr::Or(Box::new(left), Box::new(right));
+            } else {
+                break;
+            }
+        }
+        Ok(left)
+    }
+    fn parse_and(&mut self) -> WaveResult<WhereExpr> {
+        let mut left = self.parse_factor()?;
+        loop {
+            self.skip_ws();
+            if self.starts("&&") {
+                self.index += 2;
+                let right = self.parse_factor()?;
+                left = WhereExpr::And(Box::new(left), Box::new(right));
+            } else {
+                break;
+            }
+        }
+        Ok(left)
+    }
+    fn parse_factor(&mut self) -> WaveResult<WhereExpr> {
+        self.skip_ws();
+        if self.index >= self.text.len() {
+            return Err(WaveError::new("INVALID_ARGUMENT", format!("--where 缺少条件：{}", self.text)));
+        }
+        if self.starts("(") {
+            self.index += 1;
+            let inner = self.parse_or()?;
+            self.skip_ws();
+            if !self.starts(")") {
+                return Err(WaveError::new("INVALID_ARGUMENT", format!("--where 表达式缺少右括号：{}", self.text)));
+            }
+            self.index += 1;
+            return Ok(inner);
+        }
+        let start = self.index;
+        while self.index < self.text.len() {
+            if self.starts("&&") || self.starts("||") || self.starts(")") {
+                break;
+            }
+            let character = self.text[self.index..].chars().next().expect("non-empty slice");
+            self.index += character.len_utf8();
+        }
+        let atom = self.text[start..self.index].trim();
+        if atom.is_empty() {
+            return Err(WaveError::new("INVALID_ARGUMENT", format!("--where 缺少条件：{}", self.text)));
+        }
+        Ok(WhereExpr::Atom(parse_where(atom)?))
+    }
+}
+
+/// 解析 `--where` 表达式：支持原子条件、`&&`、`||` 与括号。
+pub fn parse_where_expression(text: &str) -> WaveResult<WhereExpr> {
+    let trimmed = text.trim();
+    if trimmed.is_empty() {
+        return Err(WaveError::new("INVALID_ARGUMENT", "--where 条件不能为空"));
+    }
+    let mut parser = WhereParser { text: trimmed, index: 0 };
+    let expression = parser.parse_or()?;
+    parser.skip_ws();
+    if parser.index < trimmed.len() {
+        return Err(WaveError::new(
+            "INVALID_ARGUMENT",
+            format!("--where 表达式存在多余内容：{}", &trimmed[parser.index..]),
+        ));
+    }
+    Ok(expression)
 }
 
 /// 十进制字符串 → 二进制位串（不引入大整数依赖：逐位除以 2）。
@@ -1852,48 +1956,99 @@ pub fn resolve_where(
     Ok(resolved)
 }
 
-/// 条件求值：`values` 是 id → 原始位串。任一条件不满足即 false。
-pub fn evaluate_where(
-    conditions: &[ResolvedWhere],
-    values: &HashMap<String, Option<String>>,
-) -> bool {
-    for condition in conditions {
-        let raw = values.get(&condition.variable_id).and_then(|value| value.as_deref());
-        let bits = binary_value(raw, condition.variable_width);
-        match condition.operator.as_str() {
-            "contains-x" => {
-                if !bits.is_some_and(|value| value.contains('x')) {
-                    return false;
-                }
-            }
-            "contains-z" => {
-                if !bits.is_some_and(|value| value.contains('z')) {
-                    return false;
-                }
-            }
-            operator => {
-                let equal = match &condition.against {
-                    // 信号对信号：各自按位宽规范化后逐位比较，X/Z 参与比较而非通配。
-                    // `values` 已在 bits_at 里按各自 packed_source 归一，这里只管比较。
-                    Some((against_id, against_width, _)) => {
-                        let other = values.get(against_id).and_then(|value| value.as_deref());
-                        let other_bits = binary_value(other, *against_width);
-                        bits.is_some() && other_bits.is_some() && bits == other_bits
-                    }
-                    None => match &condition.expected {
-                        Some(expected) => {
-                            bits.is_some() && binary_value(Some(expected.as_str()), condition.variable_width) == bits
-                        }
-                        None => false,
-                    },
-                };
-                if equal != (operator == "==") {
-                    return false;
+/// 已解析的 where 表达式树：原子条件为叶节点，`&&` / `||` 组合。
+#[derive(Debug, Clone)]
+pub enum ResolvedWhereExpr {
+    Atom(ResolvedWhere),
+    And(Vec<ResolvedWhereExpr>),
+    Or(Vec<ResolvedWhereExpr>),
+}
+
+impl ResolvedWhereExpr {
+    pub fn is_empty(&self) -> bool {
+        matches!(self, ResolvedWhereExpr::And(items) if items.is_empty())
+    }
+    pub fn collect_atoms<'a>(&'a self, output: &mut Vec<&'a ResolvedWhere>) {
+        match self {
+            ResolvedWhereExpr::Atom(condition) => output.push(condition),
+            ResolvedWhereExpr::And(items) | ResolvedWhereExpr::Or(items) => {
+                for item in items {
+                    item.collect_atoms(output);
                 }
             }
         }
     }
-    true
+}
+
+/// 解析表达式树中的全部原子条件，复用单条件解析与信号对信号判定。
+pub fn resolve_where_expression(
+    vars: &[WaveVar],
+    expression: &WhereExpr,
+) -> WaveResult<ResolvedWhereExpr> {
+    match expression {
+        WhereExpr::Atom(atom) => {
+            let mut resolved = resolve_where(vars, std::slice::from_ref(atom))?;
+            Ok(ResolvedWhereExpr::Atom(resolved.remove(0)))
+        }
+        WhereExpr::And(left, right) => Ok(ResolvedWhereExpr::And(vec![
+            resolve_where_expression(vars, left)?,
+            resolve_where_expression(vars, right)?,
+        ])),
+        WhereExpr::Or(left, right) => Ok(ResolvedWhereExpr::Or(vec![
+            resolve_where_expression(vars, left)?,
+            resolve_where_expression(vars, right)?,
+        ])),
+    }
+}
+
+fn evaluate_where_atom(
+    condition: &ResolvedWhere,
+    values: &HashMap<String, Option<String>>,
+) -> bool {
+    let raw = values.get(&condition.variable_id).and_then(|value| value.as_deref());
+    let bits = binary_value(raw, condition.variable_width);
+    match condition.operator.as_str() {
+        "contains-x" => bits.is_some_and(|value| value.contains('x')),
+        "contains-z" => bits.is_some_and(|value| value.contains('z')),
+        operator => {
+            let equal = match &condition.against {
+                // 信号对信号：各自按位宽规范化后逐位比较，X/Z 参与比较而非通配。
+                // `values` 已在 bits_at 里按各自 packed_source 归一，这里只管比较。
+                Some((against_id, against_width, _)) => {
+                    let other = values.get(against_id).and_then(|value| value.as_deref());
+                    let other_bits = binary_value(other, *against_width);
+                    bits.is_some() && other_bits.is_some() && bits == other_bits
+                }
+                None => match &condition.expected {
+                    Some(expected) => {
+                        bits.is_some() && binary_value(Some(expected.as_str()), condition.variable_width) == bits
+                    }
+                    None => false,
+                },
+            };
+            equal == (operator == "==")
+        }
+    }
+}
+
+/// 条件求值：`values` 是 id → 原始位串。全部条件 AND 满足才为 true。
+pub fn evaluate_where(
+    conditions: &[ResolvedWhere],
+    values: &HashMap<String, Option<String>>,
+) -> bool {
+    conditions.iter().all(|condition| evaluate_where_atom(condition, values))
+}
+
+/// 组合表达式求值：按 `&&` / `||` / 括号语义递归计算。
+pub fn evaluate_where_expression(
+    expression: &ResolvedWhereExpr,
+    values: &HashMap<String, Option<String>>,
+) -> bool {
+    match expression {
+        ResolvedWhereExpr::Atom(condition) => evaluate_where_atom(condition, values),
+        ResolvedWhereExpr::And(items) => items.iter().all(|item| evaluate_where_expression(item, values)),
+        ResolvedWhereExpr::Or(items) => items.iter().any(|item| evaluate_where_expression(item, values)),
+    }
 }
 
 /// 按 id 取某时刻的原始位串（不构造解码值），供 where 求值与采样复用。

@@ -24,7 +24,7 @@ svtools-agent wave export --workspace D:/project --file sim/wave.vcd --signals c
 - `wave values --at`：时间点左闭取值，输出原始位串（`bits`，保留 X/Z）、位宽与解码值（≤64 位整数给 `value` 十六进制；整数类且宽度 2..=64、无 X/Z 时另给 `signed` 补码十进制）。
 - `wave changes`：窗口内全保真跳变枚举（`--from/--to` 含起点）；每信号 `limit`（≤10000）+ `total` + `next` 游标（下一页直接作 `--from`）。
 - `wave edges`：`--kind any|rise|fall|x|z` 沿/未知态搜索；rise/fall 对向量信号需 `--bit`（LSB 起 0），X 之后回到 1 不构成 rise；`--limit` 为命中数上限，超出时 `next` 续查。
-- `wave sample`：按 `--clock` 的 `--clock-edge rise|fall|both` 沿采样多信号（时钟必须 1 位标量，X/Z 不构成沿）；`--where` 可重复且为 AND，条件为 `信号 op 字面量|信号`，op ∈ `==`/`!=`/`contains-x`/`contains-z`，右值唯一命中信号名时做信号对信号比较（首个数据不一致定位）；返回 `scannedEdges`/`matched`/`next`。
+- `wave sample`：按 `--clock` 的 `--clock-edge rise|fall|both` 沿采样多信号（时钟必须 1 位标量，X/Z 不构成沿）；`--where` 可重复且为 AND，条件为 `信号 op 字面量|信号`，op ∈ `==`/`!=`/`contains-x`/`contains-z`，右值唯一命中信号名时做信号对信号比较（首个数据不一致定位）；单个 `--where` 支持 `&&`、`||` 与括号组合原子条件（如 `(tb.a == 1 && tb.b == 1) || tb.c == 1`）。返回 `scannedEdges`/`matched`/`next` 与 `paths[]`（`requestedPath`/`canonicalPath`/`path`/`id`）；别名信号的采样 `values` 同时包含请求路径与规范路径键，可按 `requestedPath` 检查原请求。
 - `wave diff --against`：两份 VCD 同名信号（键为路径+向量 range）双指针对齐比较，默认全部交集或 `--signals` 子集；返回 `firstDiff`、差异区间计数、`differingSignals` 与前 `--limit` 条差异；窗口事件总量超 200 万返回 `truncated=true`。
 
 ## 导出命令
@@ -67,7 +67,7 @@ svtools-agent wave glitches --workspace D:/project --file sim/wave.vcd --signals
 
 结果包含 `evidence.waveformSha256` 和文件字节数；查询和哈希期间变化返回 `SOURCE_CHANGED`。SHA-256 仅标识文件，`sourceBinding=unverified` 不证明当前 RTL 产生该波形，需由报告的实际仿真输入/命令/运行记录建立关联。
 
-`recordingCompleteness=unknown`、`absenceProvesNoGlitches=false`、`acceptance=false`：采集／转换可能折叠中间值；命中须分析，零命中不证明功能、CDC、时序或物理无毛刺。正式报告的必需项和逐项处置见[交付细则](../../svtools-delivery/references/delivery.md#模块验证报告必须包含-δcycle-排查)。
+`semantics` 返回 `recordingCompleteness=unknown`、`absenceProvesNoGlitches=false`、`acceptance=false` 与限制摘要 `limitationSummary`：采集／转换可能折叠中间值；命中须分析，零命中不证明功能、CDC、时序或物理无毛刺。正式报告的必需项和逐项处置见[交付细则](../../svtools-delivery/references/delivery.md#模块验证报告必须包含-δcycle-排查)。
 
 ## 错误码与判定
 

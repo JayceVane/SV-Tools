@@ -141,7 +141,7 @@ test('报文汇聚简图保留独立实例、标签网络和架构握手证据�
     assert.deepEqual(missing, [], '完整连线导出的图内跳转必须有目标');
     const invalid = await exportArchitecture(loaded, 'html', { out: 'architecture-invalid.html', modes: { [top.id]: 'bogus' } });
     assert.equal(pinCount(await fs.readFile(invalid, 'utf8')), pinCount(html));
-    const args = ['design', 'export', '--workspace', workspace, '--top', 'packet_hub', '--out', 'cli-architecture.html'];
+    const args = ['design', 'export', '--workspace', workspace, '--top', 'packet_hub', '--out', 'cli-architecture.html', '--out-relative', 'workspace'];
     const cli = await run(args);
     assert.equal(cli.exitCode, 0);
     assert.equal(cli.output.operation, 'design.export');
@@ -152,12 +152,24 @@ test('报文汇聚简图保留独立实例、标签网络和架构握手证据�
     assert.equal(await fs.readFile(artifact.path, 'utf8'), html);
     assert.equal(artifact.sha256, createHash('sha256').update(html).digest('hex'));
     assert.equal((await run(args)).output.diagnostics[0].code, 'EEXIST');
+    const cwdDir = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), 'svtools-arch-cwd-')));
+    t.after(() => fs.rm(cwdDir, { recursive: true, force: true }));
+    const cwdTarget = path.join(cwdDir, 'architecture.html');
+    const cwdArgs = ['design', 'export', '--workspace', workspace, '--top', 'packet_hub', '--out', cwdTarget];
+    const cwdCli = await run(cwdArgs);
+    assert.equal(cwdCli.exitCode, 0, JSON.stringify(cwdCli.output));
+    assert.equal(cwdCli.output.data.out.relativeTo, 'cwd');
+    assert.equal(cwdCli.output.data.out.path, cwdTarget);
+    assert.equal((await run(cwdArgs)).output.diagnostics[0].code, 'EEXIST');
+    const forcedCli = await run([...cwdArgs, '--force']);
+    assert.equal(forcedCli.exitCode, 0, JSON.stringify(forcedCli.output));
+    assert.equal(forcedCli.output.data.out.forced, true);
     await fs.appendFile(designDoc, '更新了设计约定。\n');
     await assert.rejects(assertBookCurrent(loaded), { code: 'CONTEXT_CHANGED' });
     const updated = await buildArchitectureBook(await resolveContext({ workspace, top: 'packet_hub' }));
     assert.notEqual(updated.book.revision, loaded.book.revision);
     await fs.writeFile(configPath, JSON.stringify({ ...presentation, designDocs: { packet_fifo: '../other.md' } }));
-    const outside = await run([...args.slice(0, -1), 'rejected.html']);
+    const outside = await run(args.map(value => value === 'cli-architecture.html' ? '../rejected.html' : value));
     assert.equal(outside.output.diagnostics[0].code, 'INVALID_PATH');
     await fs.writeFile(path.join(workspace, 'svtools.architecture.json'), '{}');
     await assert.rejects(assertBookCurrent(updated), /已修改/u);
@@ -184,7 +196,7 @@ module top;
 endmodule
 `);
     const args = ['design', 'export', '--workspace', workspace, '--top', 'top'];
-    const exported = await run([...args, '--format', 'html', '--out', 'review.html']);
+    const exported = await run([...args, '--format', 'html', '--out', 'review.html', '--out-relative', 'workspace']);
     assert.equal(exported.exitCode, 0);
     const found = exported.output.diagnostics.find(item => item.code === 'ARCH_INTERFACE_MULTI_DRIVER');
     assert.deepEqual(found?.details, { interface: 'shared', members: [{ name: 'irq', outputs: ['x.signal_out', 'y.signal_out'] }] });
@@ -195,7 +207,7 @@ endmodule
     assert.match(html, /成员 irq 声明了多个输出端/u);
     assert.match(html, /实现桩待实现输出 · 1/u);
     assert.match(html, /href="#module-2-checks">subsystem<\/a> · \d+ 条待复核/u);
-    const invalid = await run([...args, '--format', 'pdf', '--out', 'review.html']);
+    const invalid = await run([...args, '--format', 'pdf', '--out', 'review.html', '--out-relative', 'workspace']);
     assert.equal(invalid.output.diagnostics[0].code, 'INVALID_ARGUMENT');
     await fs.writeFile(path.join(workspace, 'hardware.xpr'), 'invalid fixture');
     for (const selection of [[], ['--project', 'hardware.xpr']]) {
