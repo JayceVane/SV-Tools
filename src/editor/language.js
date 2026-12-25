@@ -189,7 +189,7 @@ function createLanguageProviders({ vscode, loadNativeModule, sourceCatalog }) {
 
     // 补全由独立语义索引和规范目录驱动，不依赖原生模块可用性。
     const completion = createCompletionProvider({ vscode, sourceCatalog });
-    const { provideCompletionItems } = completion;
+    const { provideCompletionItems, provideSignatureHelp } = completion;
 
     // ── Hover ─────────────────────────────────────────────────────
 
@@ -372,7 +372,7 @@ function createLanguageProviders({ vscode, loadNativeModule, sourceCatalog }) {
         return new vscode.Hover(md, wordRange);
     }
 
-    return { provideDocumentSymbols, provideDefinition, provideCompletionItems, provideHover,
+    return { provideDocumentSymbols, provideDefinition, provideCompletionItems, provideSignatureHelp, provideHover,
         dispose: () => {
             completion.dispose();
         } };

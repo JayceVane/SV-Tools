@@ -752,3 +752,15 @@ test('同一窗口切换工程文件时定义跟随当前文件集', async () =>
         }
     } finally { providers.dispose(); }
 });
+
+test('语言提供器暴露签名帮助方法并与补全共享释放', () => {
+    const { createLanguageProviders } = require('../src/editor/language');
+    const vscode = {
+        Position: class { constructor(line, character) { Object.assign(this, { line, character }); } },
+        Location: class { constructor(uri, position) { Object.assign(this, { uri, position }); } },
+        workspace: { textDocuments: [], getConfiguration: () => ({ get: (_key, fallback) => fallback }) }
+    };
+    const providers = createLanguageProviders({ vscode, loadNativeModule: () => null });
+    assert.equal(typeof providers.provideSignatureHelp, 'function');
+    providers.dispose();
+});

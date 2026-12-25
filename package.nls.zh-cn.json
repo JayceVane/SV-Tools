@@ -10,7 +10,7 @@
   "cfg.indentStyle.desc": "缩进风格",
   "cfg.stripEmptyLine.desc": "删除对齐端口/参数列表时产生的多余空行",
   "cfg.maxConsecutiveEmptyLines.desc": "允许的最大连续空行数（0 = 允许处也不留空行；-1 = 完全不处理空行）",
-  "cfg.instAlignPort.desc": "对齐实例化端口",
+  "cfg.instAlignPort.desc": "对齐实例化端口与 task/function 命名参数调用",
   "cfg.ignoreTick.desc": "缩进计算时忽略预处理指令",
   "cfg.importSameLine.desc": "import 语句与 module 声明保持在同一行",
   "cfg.alignComma.desc": "对齐逗号/分号",

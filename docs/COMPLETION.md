@@ -27,6 +27,7 @@
 | 类 | public/protected/local、this/super、静态成员、继承、参数化类型/基类、同文件类外方法实现 |
 | 类型 | typedef、enum、匿名/嵌套 struct/union；字段、方法返回值和调用链逐层解析 |
 | 例化 | 平衡括号识别命名端口/参数；超过 30 行的列表、嵌套表达式、多实例及不完整连接；去除已经连接的项和 localparam |
+| 调用参数与签名 | task/function/系统调用显示签名帮助并按顶层逗号或 `.name(value)` 命名实参高亮当前形参；调用括号内 `.` 补全命名形参并排除已用项 |
 | 数组与二维 mem | packed 与 unpacked 分开；fixed/dynamic/associative/queue 使用各自合法方法；逐维下标和弹出元素保留剩余维度 |
 | 内建对象 | string、enum、mailbox、semaphore、process/state、event、sequence；std 包和 2023 weak_reference |
 | 验证对象 | covergroup/coverpoint/cross 方法及各自 option/type_option；constraint_mode、随机字段 rand_mode |
@@ -36,6 +37,8 @@
 | 接受补全 | 方法/宏参数为可编辑片段；已有括号不重复插入；中间编辑替换整个词；`$`/反引号不重复；转义名称包含终止空白 |
 
 这些是已实现并验收的场景清单，不代表任意表达式已经具备编译器级类型推导。
+
+编辑器注册签名帮助提供器，在 `(`、`,` 处刷新；签名取自声明源码的完整形参文本（含方向、位宽、默认值与多行折叠），参数标签同时作为高亮区间。命名实参 `.name(value)` 会映射到对应声明形参，而不是按逗号位置猜测。跨文件接口任务、类方法和系统调用使用与补全相同的工程索引与语言版本配置。
 
 ## 配置
 

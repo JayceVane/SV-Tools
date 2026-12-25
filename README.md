@@ -17,7 +17,7 @@
 
 | 工作环节 | 能做什么 | 使用指南 |
 |---|---|---|
-| 编写 RTL | 声明、例化、赋值、task 参数对齐；语义补全、跳转和代码生成 | [格式化](https://github.com/JayceVane/SV-Tools/wiki/Formatting)、[补全](https://github.com/JayceVane/SV-Tools/wiki/Completion) |
+| 编写 RTL | 声明、例化、调用与 task 参数对齐；语义补全、参数提示、跳转和代码生成 | [格式化](https://github.com/JayceVane/SV-Tools/wiki/Formatting)、[补全](https://github.com/JayceVane/SV-Tools/wiki/Completion) |
 | 管理工程 | 单侧边栏切换 Vivado / SV Tools 工程，按文件或实例层级查看信号走向 | [工程与信号追踪](https://github.com/JayceVane/SV-Tools/wiki/Signal-Tracing) |
 | 运行仿真 | Icarus / Vivado xsim 工具链，检查诊断、停止任务并打开 VCD | [仿真](https://github.com/JayceVane/SV-Tools/wiki/Simulation) |
 | 分析波形 | 后台加载大 VCD、A/B 读值、逐位展开、浮点、二维 mem 和布局保存 | [波形与存储器](https://github.com/JayceVane/SV-Tools/wiki/Waveforms) |

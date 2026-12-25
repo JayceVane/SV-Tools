@@ -27,6 +27,7 @@
 | `pkg::` 或 import 后 | 包成员与可见声明 |
 | 对象后的 `.`、`this.`、`super.` | 可见字段、方法及继承成员 |
 | 例化的 `#(` 与 `(` 内 | 命名参数/端口，排除已连接项 |
+| task/function 调用的括号内 | 签名与当前参数提示；输入 `.` 补全命名形参，排除已用项 |
 | 数组/queue/string 等对象后的 `.` | 与类型和剩余维度匹配的方法 |
 | UVM class、phase 或宏处 | phase、factory、config_db、TLM、RAL 等参考接口和片段 |
 

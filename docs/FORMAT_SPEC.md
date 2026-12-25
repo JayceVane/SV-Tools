@@ -256,6 +256,7 @@ endmodule                          // 容器闭合：不插入空行（6.2 注�
 - 跨行深度 0 `;` 数 ≥2 的紧凑风格行（`logic a; logic b;`）保持紧凑。
 - 紧凑类型补格：`logic[7:0] x;` → `logic [7:0] x;`。
 - 作用域限定类型（`vf1_pkg::pkt_t`）整体占类型列。
+- 声明组后紧跟 `task`/`function`/`generate`/`module`/`interface`/`class`/`package`/`property`/`sequence`/`checker` 等结构或容器头时，先收尾声明组再进入新块；不得因块状态切换跳过声明列对齐。
 
 ### 8.2 赋值对齐
 
@@ -307,6 +308,21 @@ covergroup 内 bins 名与 `{…}` 集合按列对齐（ex8）。
         input c
     );
 ```
+
+### 8.7 task/function 命名参数调用对齐（`instAlignPort`）
+
+用户显式换行、且顶层实参逐个写成 `.name(value)` 的 task/function 调用，按 §8.3 同一列宽规则对齐 `.name(` 与 `(value)` 两列，结束 `);` 回到调用头缩进（ex22）：
+
+```systemverilog
+    s.m_burst(
+        .tdata(data),
+        .tid  (id  ),
+        .tuser(user)
+    );
+```
+
+- 单行调用保持单行；位置实参、跨行实参表达式、模块实例化、task/function 声明头不进入调用对齐。
+- 注释、字符串与嵌套表达式按 §10 保护；`instAlignPort=false` 或 `reindentOnly=true` 不做此对齐。
 
 ## 9. 专项构造规则
 
@@ -371,5 +387,5 @@ covergroup 内 bins 名与 `{…}` 集合按列对齐（ex8）。
 
 *4.0 实现索引：统一词法事实 `src/native/src/source_scan.rs`；预处理 `preprocess.rs`；
 格式化调度 `formatter/mod.rs`，结构、行布局、块布局、过程赋值、保护区各有模块；对齐
-`align/{decl,assign,instance,module_port,task_func_param}.rs`；空行裁决 `blank_rules.rs`。
+`align/{decl,assign,instance,call,module_port,task_func_param}.rs`；空行裁决 `blank_rules.rs`。
 `beautifier.rs` 为兼容导出，`postprocess.rs` 是已弃用的旧空行接口，不参与生产管线。*

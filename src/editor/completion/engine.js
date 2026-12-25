@@ -81,6 +81,23 @@ function complete(snapshot, offset, options = {}) {
                 body: /^\s*\(/.test(model.text.slice(context.end)) ? item.symbol.name : item.symbol.name + '(${1})' }));
             break;
         }
+        case 'argument': {
+            const target = resolver.resolve(context.call.callee);
+            const item = target?.source || target?.ref;
+            const symbol = item?.symbol;
+            if (!symbol || !Array.isArray(symbol.arguments)) break;
+            const used = new Set(context.usedNames || []);
+            used.delete(model.text.slice(context.start, context.end));
+            const hasParen = /^\s*\(/.test(model.text.slice(context.end));
+            items = symbol.arguments.filter(argument => argument.name && !used.has(argument.name)).map(argument => ({
+                name: argument.name,
+                kind: 'port',
+                detail: [argument.direction, argument.type].filter(Boolean).join(' ') || symbol.kind,
+                body: hasParen ? argument.name : argument.name + '(${1})',
+                priority: 0
+            }));
+            break;
+        }
         case 'member': case 'scope': {
             const target = resolver.resolve(context.receiver);
             if (!target) break;

@@ -39,6 +39,16 @@ All notable changes to the SystemVerilog VSCode Extension will be documented in 
 
 - 新增握手与背压基线夹具 `example/rtl-baseline/`，含行为约定、监视器、候选实现、检查与报告脚本；新增 DDR3 例程 ILA 与 VIO 采集的离线复核脚本，并补充波形布局、硬件调试与设计讲解的自动化用例。
 
+### 格式化
+
+- 修复声明组后紧跟 `task`/`function`/`generate` 等结构头时未执行声明列对齐的问题。
+- 新增多行 task/function 命名参数调用的列对齐：`.name(value)` 的 `.name(` 与 `(value)` 两列对齐，结束括号回到调用缩进；支持注释与嵌套表达式，遵循 `instAlignPort`/`reindentOnly`。
+
+### 补全与参数提示
+
+- 新增 task/function 调用的签名帮助（Signature Help），按位置或 `.name(value)` 命名实参高亮当前形参，覆盖本地、跨文件接口任务、类方法与系统调用。
+- 在 task/function 调用括号内输入 `.` 时补全命名形参，过滤已使用参数并保留 Snippet 参数占位。
+
 ## [4.3.1] - 2026-12-11
 
 ### 设计讲解
