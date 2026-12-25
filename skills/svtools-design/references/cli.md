@@ -7,6 +7,8 @@
 - [design check](#design-check)
 - [design diff](#design-diff)
 - [design report](#design-report)
+- [design snapshot](#design-snapshot)
+- [design impact](#design-impact)
 - [错误码与判定](#错误码与判定)
 
 ## 分层架构文档
@@ -17,10 +19,11 @@
 
 ```powershell
 svtools-agent design export --workspace <architecture-workspace> --top architecture_top --format html --out architecture.html
+svtools-agent design export --workspace <architecture-workspace> --top architecture_top --format html --out docs/architecture.html --out-relative workspace --force
 svtools-agent design export --workspace <architecture-workspace> --top architecture_top --format pdf --out architecture.pdf
 ```
 
-默认 HTML，PDF 使用 Edge、`SVTOOLS_PDF_BROWSER` 或 `--browser <exe>`。`--out` 取工作区内路径，后缀与格式一致，同名文件需另选；省略时写入 `.svtools/agent/architecture/`。判定用 `data.revision`、`data.sourceFiles`、`artifacts[].sha256`，并核对 `data.limitations[]`。导出成功只表示文档已生成，结构与功能结论另行核对。
+默认 HTML，PDF 使用 Edge、`SVTOOLS_PDF_BROWSER` 或 `--browser <exe>`。`--out` 后缀与格式一致；省略时写入工作区内 `.svtools/agent/architecture/<快照前缀>-<后缀>/architecture.<格式>`。显式 `--out` 默认相对调用目录（`--out-relative cwd`），加 `--out-relative workspace` 改为相对架构工作区且要求路径留在工作区内。目标已存在默认返回 `EEXIST`，显式 `--force` 才覆盖普通文件；链接、目录或越界路径仍拒绝。判定用 `data.revision`、`data.sourceFiles`、`artifacts[].sha256` 与 `data.out{requested,relativeTo,path,forced}`，并核对 `data.limitations[]`。导出成功只表示文档已生成，结构与功能结论另行核对。
 
 ## 结构快照与静态投影
 
@@ -76,6 +79,25 @@ error：`UNRESOLVED_MODULE`（未声明子模块）、`UNDRIVEN_INPUT`（input �
 
 `design report --top <module> [--out <dir>] [--style document|presentation]` 一次导出证据包：`SVG`、`PNG`（2x）、`architecture.json`、`architecture.md` 与 `report.json`。结构存在 error 时报告仍生成，结论看 `data.checksSummary` 与 Markdown 检查表。
 
+## 设计快照与影响分析
+
+### design snapshot
+
+```powershell
+svtools-agent design snapshot --workspace D:/project --module pipe --top review_pipe --save A --engine struct
+svtools-agent design snapshot --workspace D:/project --module pipe --top review_pipe --save A --run runs/a/run.json
+```
+
+要求模块存在当前设计候选（先 `design submit`），否则返回 `EVIDENCE_STALE`。命令显式写入新快照到 `.svtools/agent/snapshots/<name>/`，名称须为单个合法路径段，已有快照返回 `SNAPSHOT_EXISTS`，不覆盖；与 `design arch --save` 的纯结构快照分开。保存计划、架构快照、设计说明、候选输入以及可选一轮 `simulation-run` 的输入、阶段日志、波形和用例结果，原始路径映射到副本。索引 `snapshot.json` 记录 `plan`、`module`、`top`、`candidateId`、`archSha256`、`architecture`、`inputs`、`report`、`run` 与 `missing`；`data` 返回 `snapshot{name,path,index,sha256}`、`candidateId`、`archSha256`、`inputs`、`runId`、`missing`。运行清单不属于当前候选、来源失效或输入不一致时拒绝保存；缺失或哈希不一致的选定运行产物记入 `missing[]{kind,path,reason}`，不静默截断。材料完整不代表快照仍代表当前工作区。
+
+### design impact
+
+```powershell
+svtools-agent design impact --workspace D:/project --top review_pipe --module pipe --baseline A --requirement R_HOLD
+```
+
+只读分析，不修改计划、候选或运行记录。结合计划、当前结构快照与可选基线快照，`data` 返回 `changedFiles[]`、`instances[]`、`requirements[]`、`requiredRuns[]{module,configuration,seed,cases}`、`reasons[]{path,module,source}` 与 `unknowns[]`。`source` 为 `declared`、`verification` 或 `structure`；`unknowns[].reason` 标明 `baseline_missing`、`plan_missing`、`case_mapping_missing`、`module_unresolved`、`requirement_unresolved`、`unmapped_source`、`verification_plan_missing`、`baseline_plan_mismatch` 或 `requirement_not_affected` 等缺口。无基线时列出目标模块当前关联并标明 `baseline_missing`，不能据此宣称“无变化”；缺计划时可省略 `--module` 降级为结构查询，并标明缺少用例映射。影响分析只用于排查顺序，不缩减计划的必跑矩阵，也不替代 `design tasks`、`design evidence` 与人工复核。
+
 ## 错误码与判定
 
 失败响应的 `diagnostics[0].code` 是稳定判定依据；`message` 只供人读，不要用文本匹配分支。
@@ -92,3 +114,6 @@ error：`UNRESOLVED_MODULE`（未声明子模块）、`UNDRIVEN_INPUT`（input �
 | `OUTSIDE_WORKSPACE`、`OUT_NOT_DIRECTORY`、`FILE_EXISTS` | 输出路径越界、不是目录，或目标已存在 | 改用工作区内目录或显式 `--force` |
 | `CONTEXT_CHANGED`、`UNSUPPORTED_INCLUDE` | 上下文变化或宏 include 无法快照 | 重跑或改用字面量 include，旧结果不得引用 |
 | `TOOL_NOT_FOUND`、`SOURCE_LIMIT` | 内置 Yosys/resvg 或源码预算不可用 | 未执行，不是通过；安装依赖或缩小范围 |
+| `SNAPSHOT_EXISTS`、`SNAPSHOT_NOT_FOUND`、`SNAPSHOT_INCOMPLETE` | 快照已存在、不存在，或缺少架构/运行清单 | 换快照名，或检查 `.svtools/agent/snapshots/<name>/` 与运行清单；不覆盖、不复用半份快照 |
+| `EVIDENCE_INVALID`、`EVIDENCE_STALE` | 快照/运行身份不一致、候选已过期或材料哈希变化 | 重新提交当前候选并保存新快照；不复用旧快照或来源无效的运行 |
+| `INVALID_ARGUMENT`、`INVALID_PATH` | 缺少或非法参数、快照名，或路径越出工作区 | 按帮助修正参数；路径必须位于工作区内且非链接 |

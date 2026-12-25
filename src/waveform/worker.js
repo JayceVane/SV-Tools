@@ -9,6 +9,7 @@ const fs = require('fs');
 const { parentPort, workerData } = require('worker_threads');
 const { readSignalRoles } = require('./source-roles');
 const { restorePackedBuses } = require('./packed-buses');
+const { normalizeVcdMetadata, normalizeDisplayName } = require('./vcd-normalize');
 
 let backend = null;      // Rust 侧会话（每个 worker 一个文件）
 function releaseBackend() {
@@ -235,15 +236,6 @@ function nativeApi() {
     return createNativeLoader().load();
 }
 
-/** 让 roles 之后的总线恢复仍能拿到 id：Rust 的 id 是 VarRef 序号，与 JS 侧变量表一致写入。 */
-function withRustIds(vars, meta) {
-    const byPath = new Map(meta.vars.map(variable => [variable.path, variable]));
-    return vars.map(variable => {
-        const match = byPath.get(variable.path);
-        return match ? { ...variable, id: match.id } : variable;
-    });
-}
-
 async function open(filePath, sourceContext) {
     if (loading || backend) throw Object.assign(new Error('VCD worker 已在使用'), { code: 'VCD_BUSY' });
     loading = true;
@@ -286,6 +278,11 @@ async function open(filePath, sourceContext) {
         const opened = JSON.parse(await api.waveSessionOpenAsync(filePath));
         backend = { api, filePath, handle: opened.handle, meta: opened.meta };
         const meta = opened.meta;
+        // Questa 的 interface / bind checker 会把同一层次重复写出（端口树、内部树）。
+        // 先把同路径 scope 与同 path/id 的重复声明无损合并，再做方向匹配与总线恢复；
+        // 否则目录里会同时出现同名重复行，scopeId 也会因重复作用域错位。
+        const normalized = normalizeVcdMetadata(meta.scopes, meta.vars);
+        const scopes = normalized.scopes;
         // 存储预算沿用 JS 版口径（每事件约 12 B）与旧 `VcdStore` 的默认值 512 MiB。
         // Rust 的事件数据由 wellen 管理，但配置了很小 maxStoreBytes 的调用方
         // 仍应得到同样的 VCD_RESOURCE_LIMIT 拒绝。
@@ -309,7 +306,7 @@ async function open(filePath, sourceContext) {
         // 让 restorePackedBuses 能按 RTL 范围重排位序、区分数组元素。
         // Rust 已在 describe 里按 msb/lsb 精确展开逐位 dump；wellen 的合并是声明顺序
         // 贪心、位集合不完整，不能直接当位来源。
-        variables = meta.vars.map(variable => ({ ...variable, changeCount: variable.changeCount || 0 }));
+        variables = normalized.vars.map(variable => ({ ...variable, changeCount: variable.changeCount || 0 }));
         progress('ready');
         let roles = {};
         if (sourceContext) {
@@ -317,8 +314,9 @@ async function open(filePath, sourceContext) {
             try { roles = await readSignalRoles(variables, sourceContext); }
             catch (error) { roles.sourceRoleNote = '方向匹配不可用：' + error.message; }
         }
-        const annotated = withRustIds(roles.vars || variables, meta);
-        const vars = restorePackedBuses(annotated, { compose: ids => composeId(api, ids) });
+        // 方向标注保留原始 ID。同一路径可能有多个来源，不能再按路径回填。
+        const annotated = roles.vars || variables;
+        const vars = restorePackedBuses(annotated, { compose: ids => composeId(api, ids) }).map(normalizeDisplayName);
         displayVariables = vars;
         indexedVariables = [...annotated, ...vars];
         return {
@@ -333,7 +331,8 @@ async function open(filePath, sourceContext) {
             // 作用域表必须来自 Rust 的扁平结构（含 type/name/path/parentId）：
             // 前端 buildSignalTree 与 signal-mapping 都按 parentId 校验层级完整性，
             // 只给路径字符串会让两者都判定为「缺少可验证的层级分段」。
-            scopes: meta.scopes || [],
+            // 重复路径已合并，parentId 与 vars[].scopeId 使用同一套重映射后的编号。
+            scopes,
             sourceRoleNote: roles.sourceRoleNote,
             sourceRoleRetry: sourceContext?.invalidated === true,
             fileIdentity: { size: stat.size, mtimeMs: stat.mtimeMs },
@@ -529,5 +528,3 @@ parentPort.on('message', async message => {
         exitIfIdle();
     }
 });
-
-

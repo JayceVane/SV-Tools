@@ -41,12 +41,13 @@ async function vivadoTarget(input, runName = RUN_NAME) {
 }
 
 /** 脚本写入独立运行目录执行；runner可注入，便于无Vivado环境验证解析与错误语义。 */
-async function execute(options, script, { task, timeoutMs, runner, snapshot } = {}) {
+async function execute(options, script, { task, timeoutMs, runner, snapshot, prepare } = {}) {
     const manager = task ? null : createToolTaskManager({});
     const job = task || manager.start('cli-vivado');
     try {
         const base = await directory(options.workspace, 'runs');
         const runDirectory = await job.directory(base, 'vivado');
+        if (prepare) await prepare(runDirectory);
         const scriptPath = path.join(runDirectory, 'script.tcl');
         await fs.writeFile(scriptPath, script, { encoding: 'utf8', flag: 'wx' });
         if (runner) {
@@ -491,4 +492,4 @@ async function run(input, { signal, onContext, onArtifacts, runner } = {}) {
 }
 
 module.exports = { status, report, run, createProject, addFiles, setTop, removeFiles, moveFile, setConstraintTarget, tclScript,
-    locateVivado, vivadoTarget, incrementalStatus, reuseSummary, readRunLog, executeAsset };
+    locateVivado, vivadoTarget, incrementalStatus, reuseSummary, readRunLog, executeAsset, execute, ensureSucceeded };

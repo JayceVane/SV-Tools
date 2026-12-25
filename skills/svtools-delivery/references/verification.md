@@ -25,7 +25,9 @@ svtools-agent design submit --module fifo --actor dv-planner --token <preparatio
 
 每条仍需 `--workspace`，非默认计划加 `--plan`。准备提交绑定验证输入与计划说明；规格或准备输入变化后过期。`preparationRequired=true` 时，准备未提交或过期不能领取运行验证或完成复核。只退回准备使用 `design return --role verification-plan ... --reason ...`。
 
-`independentReview=true` 时，review actor 必须区别于设计和验证提交者。actor 是协作标签；报告须披露单 Agent 分阶段或真实独立验证的情况，不能通过改名宣称独立复审。
+`independentReview=true` 时，review actor 必须区别于设计和验证提交者。actor 是协作标签；报告须披露单 Agent 分阶段或真实独立验证的情况，不能通过改名宣称独立复审。计划或模块声明 `singleAgent=true` 时，`design progress`/`design tasks` 返回 `independentActors=false` 与提示，actor 标签不代表真实独立复审。
+
+需求可声明 `method=simulation|synthesis|measurement|review|source-audit`，缺省为 `simulation`。模块 `verificationPlan.cases` 只强制覆盖 simulation 需求；非仿真需求须在证据索引 `supplemental[]` 中登记 `{requirement,method,path,sha256,scope?}`，`design evidence init/collect` 会保留已有补充证据并检查覆盖，文件变化会使证据过期。
 
 ## 从实际仿真取得自动收据
 
@@ -34,7 +36,7 @@ svtools-agent simulate --workspace . --file sim/tb.sv --top tb --engine iverilog
   --module fifo --configuration w8 --parameter WIDTH=8 --seed 1 --case-results cases.json
 ```
 
-`--parameter` 可重复，覆盖 **TB 顶层参数**，TB 负责将其显式传给 DUT。Icarus 用 `-P`，XSim 用 `-generic_top`。不要把 DUT 内部参数误当成工具已覆盖的顶层参数。`--seed` 通过 `+SVTOOLS_SEED=<n>`（XSim 用 testplusarg）传给 TB；TB 须用 `$value$plusargs` 读取并用于激励或随机源初始化，它不自动改变全部随机化调用。
+`--parameter` 可重复，覆盖 **TB 顶层参数**，TB 负责将其显式传给 DUT。Icarus 用 `-P`，XSim 用 `-generic_top`。不要把 DUT 内部参数误当成工具已覆盖的顶层参数。`--configuration` 会按计划自动带入配置参数，显式 `--parameter` 只做核对，冲突时拒绝并给出 expected/actual；省略 `--engine` 时从模块 `verificationPlan.engine` 解析，扩展引擎须先注册适配器。`--seed` 通过 `+SVTOOLS_SEED=<n>`（XSim 用 testplusarg）传给 TB；TB 须用 `$value$plusargs` 读取并用于激励或随机源初始化，它不自动改变全部随机化调用。工作区也通过环境变量 `SVTOOLS_WORKSPACE`/`SVTOOLS_WORKDIR` 及 plusarg `SVTOOLS_WORKSPACE` 注入，清单与收据记录 `environment`/`plusargs`，便于 TB 定位工作区内文件。
 
 绑定运行在调用工具前核对配置。TB 在本轮运行目录写 `cases.json`，格式见[用例结果模板](schemas/cases.json)。运行成败统一按[结果判读](../../svtools-agent/references/core-cli.md#结果判读)，保留实际失败结果和波形。
 
@@ -55,3 +57,7 @@ CDC/RDC、协议断言、综合/约束、STA 等依据实际设计及目标选�
 独立集成 TB 检查实际连接、复位传播、地址映射、端到端数据及性能约束，集成候选绑定所用模块候选。叶子模块全部通过而工程任务未核验时，工程验收仍未完成。`design tasks.data.acceptance` 和进展页显示目标层次及各层计数。
 
 旧 schemaVersion=1 计划仍可使用，未声明矩阵不强加多组种子；非空模块参数仍必须有一致的运行参数，附加检查须补齐专项报告。新证据校验版本为 2，旧核验记录显示待复验。先用 `design evidence` 查缺项，按实际运行补齐收据，再重新领取验证、提交和复核，不手动修改版本号恢复通过状态。
+
+## 覆盖率审阅 lint
+
+`coverage review-lint --file <coverage-review.json> [--coverage <coverage.json>]` 是公开、只读、工具无关的审阅记录校验：核对 schemaVersion、模块/任务 ID、scope、目标与实际值（可由 `--coverage` 交叉核对）、open/closed/waived 缺口、豁免记录、复验状态及证据引用的工作区路径和 SHA-256。输出 `valid`、`issues[]` 与按目标/缺口聚合的 `summary`；未达标、open gap、缺失豁免或证据失效均不通过。它不调用商业覆盖率工具、不证明覆盖率收集完整，也不替代人工对豁免理由的审阅。

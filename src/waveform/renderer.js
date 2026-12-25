@@ -74,7 +74,7 @@
         function drawRuler(axis, g, marks) {
             axis.fillStyle = palette.panel; axis.fillRect(0, 0, g.width, 35);
             text(axis, 'Signal', 12, 21, g.names - 100, palette.dim);
-            text(axis, 'A / B', g.names - 90, 21, 80, palette.dim);
+            text(axis, state.focusExport ? 'A' : 'A / B', g.names - 90, 21, 80, palette.dim);
             axis.save(); axis.beginPath(); axis.rect(g.names, 0, g.plot, 35); axis.clip();
             for (const time of marks) {
                 line(axis, x(time), 24, x(time), 35, palette.border);
@@ -183,8 +183,12 @@
             if (state.activeKey === key) { ctx.fillStyle = palette.accent; ctx.fillRect(0, top + 2, 3, row.height - 4); }
             const label = state.fullName ? signal.path + (signal.range || '') : signal.name;
             const indent = D.isDerived(signal) ? 12 : 0;
-            signalIcon(ctx, signal, 28 + indent, top + 7);
-            text(ctx, label, 48 + indent, top + 18, g.names - 148 - indent, palette.fg);
+            if (!state.focusExport) signalIcon(ctx, signal, 28 + indent, top + 7);
+            const left = (state.focusExport ? 12 : 48) + indent;
+            const width = g.names - 100 - left;
+            const shown = state.focusExport && label.length * 7 > width
+                ? '…' + label.slice(1 - Math.floor(width / 7)) : label;
+            text(ctx, shown, left, top + 18, width, palette.fg);
             if (D.isBus(signal) && !signal.parentKey && !exportGeometry) {
                 const expanded = state.selected?.some(key => state.signals?.get(key)?.parentKey === row.key);
                 ctx.save(); ctx.font = '20px Consolas, monospace';

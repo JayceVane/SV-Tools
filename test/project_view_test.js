@@ -1,13 +1,14 @@
 'use strict';
-const test = require('node:test'), assert = require('node:assert/strict'), fs = require('node:fs'), path = require('node:path'), vm = require('node:vm');
+const test = require('node:test'), assert = require('node:assert/strict'), fs = require('node:fs'), path = require('node:path'), vm = require('node:vm'), os = require('node:os');
 const { createRequire } = require('node:module');
+const { run } = require('../src/cli/main');
 const { projectHtml } = require('../src/project/view');
 const { projectTree } = require('../src/project/tree-model');
 const { parseXprText } = require('../src/vivado/xpr');
 const noop = () => ({ dispose() {
     } });
 async function host(t, language = 'zh-cn') {
-    const commands = new Map(), calls = [], sent = [], errors = [], subscriptions = [];
+    const commands = new Map(), calls = [], sent = [], errors = [], subscriptions = [], clipboard = [];
     let provider, receive, traceMode = 'selection';
     let project = { id: 'p1', name: 'local', kind: 'svtools', path: path.resolve('bin/local.json'), root: path.resolve('bin'), sets: [{ name: 'sources', type: 'DesignSrcs', top: 'top', files: [path.resolve('bin/top.sv')] }], key: '1', includeDirs: [], defines: [] };
     const listeners = new Set(), projects = { current: async () => project, onDidChange(fn) {
@@ -21,7 +22,7 @@ async function host(t, language = 'zh-cn') {
         }, add: async () => {
         }, update: async () => {
         } };
-    const vscode = { env: { language }, Uri: { file: fsPath => ({ fsPath, scheme: 'file' }), joinPath: (base, ...parts) => ({ fsPath: path.join(base.fsPath, ...parts) }) }, window: { registerWebviewViewProvider(id, value) {
+    const vscode = { env: { language, clipboard: { writeText: async text => clipboard.push(text) } }, Uri: { file: fsPath => ({ fsPath, scheme: 'file' }), joinPath: (base, ...parts) => ({ fsPath: path.join(base.fsPath, ...parts) }) }, window: { registerWebviewViewProvider(id, value) {
                 assert.equal(id, 'svtools.vivado.projectTree');
                 provider = value;
                 return noop();
@@ -53,7 +54,7 @@ async function host(t, language = 'zh-cn') {
         for (const disposable of subscriptions)
             disposable.dispose?.();
     });
-    return { api, commands, calls, sent, errors, async message(data) {
+    return { api, commands, calls, sent, errors, clipboard, async message(data) {
             receive(data);
             await new Promise(resolve => setImmediate(resolve));
         }, setProject(value) {
@@ -116,9 +117,14 @@ test('Vivado 流程集中显示概览、构建和资产入口并校验快照世�
     h.setProject({...local,id:'vivado',kind:'vivado',path:path.resolve('bin/top.xpr')});
     await h.api.refresh();
     let snapshot=h.sent.at(-1);
-    assert.equal(snapshot.toolActions.length,7);
+    assert.equal(snapshot.toolActions.length,8);
     assert.equal(snapshot.toolActions.some(action => action.group === 'reports'), false);
     assert.equal(snapshot.toolActions[0].id,'projectSummary');
+    assert.equal(snapshot.toolActions[1].id,'hardware');
+    await h.message({action:'command',revision:snapshot.revision,command:'hardware'});
+    assert.equal(h.calls.at(-1)[0],'svtools.vivado.hardware');
+    assert.equal(h.calls.at(-1)[1].nodeData.xpr,path.resolve('bin/top.xpr'));
+    snapshot=h.sent.at(-1);
     assert.equal(snapshot.actions.some(action=>action.id==='projectSummary'),false);
     await h.message({action:'command',revision:snapshot.revision,command:'projectSummary'});
     assert.equal(h.calls.at(-1)[0],'svtools.vivado.summary');
@@ -151,6 +157,7 @@ test('Vivado 流程和工程概览入口跟随英文界面', async t => {
     await h.api.refresh();
     const actions = h.sent.at(-1).toolActions;
     assert.equal(actions.find(action => action.id === 'projectSummary').label, 'Project Overview');
+    assert.equal(actions.find(action => action.id === 'hardware').label, 'Program FPGA and Debug ILA/VIO');
     assert.equal(actions.find(action => action.id === 'implement').label, 'Implement');
 });
 test('文件视图聚合角色，实例视图区分同文件多实例，信号不会成为树节点', () => {
@@ -213,6 +220,55 @@ test('同一侧栏的只读进展读取计划，链接限定当前工程且不�
     const count=h.calls.length;await h.message({action:'openProgress',linkId:'arbitrary-path',revision:snapshot.revision});assert.equal(h.calls.length,count);
     await h.message({action:'openProgress',linkId:link.id,revision:snapshot.revision-1});assert.equal(h.calls.length,count);
     h.setProject({id:'other',name:'other',kind:'svtools',root,sets:[]});await h.api.refresh();await h.message({action:'openProgress',linkId:link.id,revision:h.api.getSnapshot().revision});assert.equal(h.calls.length,count);
+});
+
+test('设计进展按模块只读获取影响分析、切换基线与复制 Agent 命令', async t => {
+    const root=fs.mkdtempSync(path.join(os.tmpdir(),'svtools-progress-impact-'));
+    t.after(()=>{assert.ok(path.basename(root).startsWith('svtools-progress-impact-'));fs.rmSync(root,{recursive:true,force:true});});
+    fs.writeFileSync(path.join(root,'top.sv'),'interface hand_if;\n  logic valid;\nendinterface\nmodule top(input logic clk);\nendmodule\n');
+    fs.writeFileSync(path.join(root,'design.md'),'progress impact fixture');
+    const spec={schemaVersion:1,id:'plan-impact',title:'Impact',top:'top',overview:'fixture',clocks:['clk'],resets:[],
+        requirements:[{id:'R1',text:'requirement'}],
+        modules:[{id:'top',name:'top',responsibility:'fixture',sources:['top.sv'],requirements:['R1'],deltaSignals:['tb.q'],
+            verificationPlan:{profile:'rtl',top:'tb',engine:'iverilog',defines:[],sources:[],cases:[{id:'TC1',requirements:['R1'],minChecks:1,coverage:{}}],configurations:[{id:'default',parameters:{},seeds:['1']}]}}]};
+    fs.writeFileSync(path.join(root,'spec.json'),JSON.stringify(spec));
+    const cli=async args=>{const value=await run(['--workspace',root,...args]);assert.equal(value.exitCode,0,JSON.stringify(value.output));return value.output.data;};
+    await cli(['design','plan','--spec','spec.json']);
+    const claim=await cli(['design','claim','--module','top','--role','design','--actor','d','--revision','0']);
+    await cli(['design','submit','--module','top','--actor','d','--token',claim.token,'--revision','1','--evidence','design.md']);
+    await cli(['design','snapshot','--module','top','--top','top','--save','A','--engine','struct']);
+    fs.appendFileSync(path.join(root,'top.sv'),'// changed behavior\n');
+    const beforeRevision=(await cli(['design','tasks'])).revision;
+    const h=await host(t);h.setProject({id:'progress-impact',name:'impact',kind:'svtools',root,sets:[]});await h.api.refresh();
+    await h.message({action:'projection',projection:'progress',revision:h.api.getSnapshot().revision});
+    for(let i=0;i<100&&!h.sent.at(-1)?.progress?.available;i++)await new Promise(resolve=>setTimeout(resolve,10));
+    let snapshot=h.sent.at(-1);
+    assert.equal(snapshot.progress.modules[0].baselines.length,1);
+    assert.equal(snapshot.progress.modules[0].baselines[0].name,'A');
+    assert.deepEqual(snapshot.progress.impacts,[]);
+    await h.message({action:'progressImpact',moduleId:'top',baseline:null,requirement:null,revision:snapshot.revision});
+    for(let i=0;i<100&&!h.sent.at(-1)?.progress?.impacts?.length;i++)await new Promise(resolve=>setTimeout(resolve,10));
+    snapshot=h.sent.at(-1);
+    let impact=snapshot.progress.impacts.find(item=>item.moduleId==='top');
+    assert.ok(impact?.available,JSON.stringify(impact));
+    assert.deepEqual(impact.request,{baseline:null,requirement:null});
+    assert.equal(impact.selectedBaseline,'A');
+    assert.deepEqual(impact.data.changedFiles,['top.sv']);
+    assert.deepEqual(impact.data.requirements,['R1']);
+    assert.equal(impact.data.requiredRuns.length,1);
+    assert.match(impact.data.requiredRuns[0].cases[0],/TC1/);
+    await h.message({action:'progressImpact',moduleId:'top',baseline:'A',requirement:'R1',revision:snapshot.revision});
+    for(let i=0;i<100&&!h.sent.at(-1)?.progress?.impacts?.some(item=>item.request?.baseline==='A'&&item.request?.requirement==='R1');i++)await new Promise(resolve=>setTimeout(resolve,10));
+    snapshot=h.sent.at(-1);
+    impact=snapshot.progress.impacts.find(item=>item.request?.baseline==='A'&&item.request?.requirement==='R1');
+    assert.ok(impact?.available,JSON.stringify(impact));
+    await h.message({action:'copyImpactCommand',moduleId:'top',baseline:null,requirement:'R1',revision:snapshot.revision});
+    assert.equal(h.clipboard.length,1);
+    assert.match(h.clipboard[0],/^svtools-agent design impact --workspace '/);
+    assert.match(h.clipboard[0],/--top 'top' --module 'top'/);
+    assert.match(h.clipboard[0],/--baseline 'A' --requirement 'R1'$/);
+    const tasks=await cli(['design','tasks']);
+    assert.equal(tasks.revision,beforeRevision);
 });
 
 test('设计讲解保留未触发结论，候选变化后收起原判断，并拒绝工程外路径', async t => {
@@ -351,7 +407,7 @@ test('编辑器定版从运行记录创建可复核快照并保留已有规则',
     }
     const rtl = artifact('engine.sv', 'module engine;\n//: 冻结 [note:nt_freeze]\nendmodule\n');
     const testbench = artifact('tb.sv', 'module tb;\ninitial check_bit();\nendmodule\n');
-    const wave = artifact('wave.vcd', 'VCD output');
+    const wave = artifact('wave.vcd', '$timescale 1 ns $end\n$scope module tb $end $var wire 1 ! hold $end $upscope $end $enddefinitions $end\n#0 0!\n#5 1!\n');
     const log = artifact('run.log', 'check result');
     artifact('run.json', JSON.stringify({ schemaVersion: 1, runId: 'run-42', entry: testbench.path,
         inputs: [rtl, testbench], artifacts: [log, { ...wave, sample: { at: '5 ns', signals: ['tb.hold'] } }] }));
@@ -381,11 +437,23 @@ test('编辑器定版从运行记录创建可复核快照并保留已有规则',
     fs.writeFileSync(file, JSON.stringify(index));
     const captured = await exportNotes(root, { note: id, final: true, out: 'reviewed-notes', imageFormat: 'md' });
     assert.deepEqual(captured.notes[0].verification, { status: 'review_recorded', outcomes: ['not_triggered'] });
+    index.rules[0].events[0].observations[0].status = 'passed';
+    fs.writeFileSync(file, JSON.stringify(index));
+    const reported = await exportNotes(root, { note: id, final: true, out: 'reported-notes', imageFormat: 'md' });
+    assert.deepEqual(reported.notes[0].verification, { status: 'pending_review', outcomes: ['reported_pass'] });
     assert.deepEqual(observed.refs.map(ref => ref.label), ['打开运行记录', 'run.log', 'wave.vcd']);
     const waveLink = review.links.get(observed.refs[2].token);
     assert.deepEqual(waveLink.sample.signals, ['tb.hold']);
     assert.equal(waveLink.sample.at, '5 ns');
     assert.equal(review.links.get(pinned.events[0].refs[1].token).line, 2);
+
+    const event = index.rules[0].events[0];
+    event.expectedValues = [{ id: 'hold', label: 'hold', encoding: 'bits', value: '0' }];
+    event.observations[0].status = 'passed';
+    event.observations[0].refs[2].sample.expect = [{ signal: 'tb.hold', id: 'hold' }];
+    fs.writeFileSync(file, JSON.stringify(index));
+    const conflict = await exportNotes(root, { note: id, final: true, out: 'conflict-notes', imageFormat: 'md' });
+    assert.deepEqual(conflict.notes[0].verification, { status: 'pending_review', outcomes: ['conflict'] });
 
     fs.writeFileSync(path.join(root, history.notePath(id)), '# 下一次定版\n');
     const second = await savePin(root, id, prepared, selection);

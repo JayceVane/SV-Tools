@@ -9,6 +9,12 @@
     let snapshot, currentRule, currentStep = 0, visible = false, revision = 0, interaction = 0, revealScroll;
     let followArchitecture = false;
     const saved = vscode.getState() || {};
+    let quick = saved.mode !== 'derive', overview;
+    const outcomes = new Map(), badges = new Map();
+    const labels = { passed: '通过', reported_pass: '摘要通过', failed: '失败', conflict: '证据冲突', unavailable: '待复验',
+        not_triggered: '未触发', inconclusive: '证据不足', pending_review: '待审阅', unobserved: '无观察' };
+    const priority = ['failed', 'conflict', 'unavailable', 'not_triggered', 'inconclusive', 'unobserved', 'pending_review', 'reported_pass', 'passed'];
+    const displayStatus = row => row.status === 'passed' && !row.samples?.length ? 'reported_pass' : row.status;
     const visited = new Map();
     const send = (type, token) => vscode.postMessage({ type, revision, token, interaction });
     const currentEvent = () => currentRule?.events[currentStep];
@@ -46,6 +52,7 @@
         samples.clear();
         $('observed').replaceChildren();
         $('observed').hidden = true;
+        if (!quick) $('expected-values').hidden = true;
         $('reveal').setAttribute('aria-expanded', 'false');
         set('reveal', '查看实际结果');
     }
@@ -97,17 +104,54 @@
             return card;
         }));
     }
-    function renderStep(focusStep = false) {
+    function renderBadges() {
+        for (const [token, badge] of badges) {
+            const status = outcomes.get(token);
+            badge.dataset.status = status || 'loading';
+            badge.textContent = labels[status] || '核对中';
+        }
+    }
+    function preferredStep() {
+        const rank = event => Math.min(...currentRule.variants.map(variant => {
+            const entry = event.evidence.find(item => item.variant === variant.id);
+            return priority.indexOf(entry ? outcomes.get(entry.token) : 'unobserved');
+        }));
+        const ranks = currentRule.events.map(rank);
+        return ranks.indexOf(Math.min(...ranks));
+    }
+    function renderStep(focusStep = false, initialRows) {
         hideResults();
         const event = currentEvent();
+        badges.clear();
+        set('verification-title', quick ? event.title : '从用例推导结果');
+        $('overview-status').hidden = !overview;
+        $('reveal').hidden = quick;
+        $('previous').hidden = $('next').hidden = quick && currentRule.events.length <= 2;
         $('previous').disabled = currentStep === 0;
         $('next').disabled = currentStep === currentRule.events.length - 1;
         const steps = currentRule.events.map((step, index) => {
             const node = button(step.title, () => selectStep(index, true));
+            if (quick) {
+                const variants = element('span', undefined, 'variants');
+                for (const variant of currentRule.variants) {
+                    const entry = step.evidence.find(item => item.variant === variant.id);
+                    const column = element('span', undefined, 'variant');
+                    const badge = element('strong', labels.unobserved, 'badge');
+                    if (entry) badges.set(entry.token, badge);
+                    column.append(element('span', variant.label), badge);
+                    variants.append(column);
+                }
+                node.replaceChildren(element('span', step.title, 'event-name'), variants);
+            }
             if (index === currentStep) node.setAttribute('aria-current', 'step');
             return node;
         });
         $('steps').replaceChildren(...steps);
+        renderBadges();
+        if (quick && initialRows) {
+            const active = steps[currentStep], list = $('steps');
+            if (active.offsetTop + active.offsetHeight > list.clientHeight) list.scrollTop = active.offsetTop;
+        }
         $('flow').replaceChildren(...event.flow.map(item => {
             const node = element('li', undefined, item.active ? 'active' : '');
             if (item.active) node.setAttribute('aria-current', 'step');
@@ -116,7 +160,7 @@
         }));
         set('expected', event.expected);
         const expectations = event.expectedValues || [];
-        $('expected-values').hidden = !expectations.length;
+        $('expected-values').hidden = !quick || !expectations.length;
         $('expected-values').replaceChildren(...expectations.map(item =>
             element('li', item.label + ' · ' + expectedValue(item))));
         const links = linkButtons(event.refs);
@@ -124,10 +168,13 @@
         $('step-links').replaceChildren(...links);
         if (followArchitecture) showArchitecture(false);
         renderInterfaces(event);
+        if (quick && !overview) showResults(false, initialRows);
         if (focusStep) steps[currentStep].focus();
     }
     function selectStep(index, focusStep) {
-        if (!currentRule || index < 0 || index >= currentRule.events.length || index === currentStep) return;
+        if (!currentRule || index < 0 || index >= currentRule.events.length) return;
+        if (overview) overview.preferred = currentRule.events[index].id;
+        if (index === currentStep) return;
         currentStep = index;
         renderStep(focusStep);
         save();
@@ -139,8 +186,13 @@
         vscode.setState(saved);
     }
     function selectRule(rule, eventId, restoreFocus = false) {
+        if (overview) send('cancel-overview', currentRule.id);
+        outcomes.clear();
+        overview = quick ? { preferred: eventId } : undefined;
         currentRule = rule;
         currentStep = Math.max(0, rule.events.findIndex(item => item.id === eventId));
+        $('rule-list').hidden = snapshot.rules.length === 1;
+        $('content').dataset.single = String(snapshot.rules.length === 1);
         const items = snapshot.rules.map(item => {
             const node = button(item.title, () => selectRule(item, visited.get(item.id), true));
             if (item.id === rule.id) node.setAttribute('aria-current', 'true');
@@ -154,7 +206,7 @@
         });
         $('rules').replaceChildren(...[...groups].flatMap(([group, buttons]) =>
             group ? [element('h3', group, 'rule-group'), ...buttons] : buttons));
-        set('module', rule.module);
+        set('module', [rule.group, rule.module].filter(Boolean).join(' · '));
         set('rule-title', rule.title);
         $('frozen-note').hidden = !rule.note;
         $('frozen-note').replaceChildren(...(rule.note ? [
@@ -166,16 +218,26 @@
         set('stimulus', rule.stimulus);
         set('checker', rule.checker);
         renderChanges(rule);
+        $('review').dataset.mode = quick ? 'quick' : 'derive';
+        $('method').open = !quick;
+        $('quick').setAttribute('aria-pressed', String(quick));
+        $('derive').setAttribute('aria-pressed', String(!quick));
+        set('event-title', quick ? '检查结果' : '按事件查看');
+        set('overview-status', '正在核对本条规则的输入、运行记录和绑定采样…');
         renderStep();
+        if (overview) {
+            overview.interaction = interaction;
+            send('overview', rule.id);
+        }
         if (restoreFocus) items[snapshot.rules.indexOf(rule)].focus();
         save();
     }
-    function sampleTable(sample) {
+    function sampleTable(sample, token) {
         if (!sample) return element('p', '正在读取波形采样…', 'muted');
         if (sample.error) return element('p', '波形采样不可用：' + sample.error, 'muted');
         const table = element('table');
         const checks = new Map((sample.checks || []).map(item => [item.signal, item]));
-        table.append(element('caption', (checks.size ? '采样点对照' : '记录值') + ' · ' + sample.time));
+        table.append(element('caption', sample.time + ' · 时间戳终值' + (checks.size ? '对照' : '')));
         if (checks.size) {
             table.className = 'sample-comparison';
             const headers = element('thead'), row = element('tr');
@@ -197,15 +259,25 @@
             name.title = signal;
             name.scope = 'row';
             const shown = value?.value ?? value?.hex ?? value?.bits ?? '无记录';
-            const actual = element('td', check?.actual ?? (value?.signed ? shown + '（有符号 ' + value.signed + '）' : shown));
+            const actual = element('td', check?.actual ?? shown);
             if (check?.actual !== undefined) actual.title = '波形表示：' + shown;
+            else if (value?.signed !== undefined) actual.title = '有符号十进制：' + value.signed;
             row.append(name);
             if (checks.size) {
                 const labels = { match: '一致', mismatch: '不一致', unknown: '值含 X/Z',
                     missing: '无记录', invalid: '预期不符合位宽', unavailable: '不可比较' };
                 const verdict = element('td', check ? labels[check.status] : '—', 'sample-check');
                 if (check) verdict.dataset.status = check.status;
-                row.append(element('td', check ? expectedValue(check.expected) : '—'), actual, verdict);
+                if (check?.status === 'mismatch') {
+                    const locate = button('不一致 ↗', () => vscode.postMessage({ type: 'open', token, signal, revision, interaction }));
+                    locate.title = `在波形中定位 ${signal} · ${sample.time}`;
+                    locate.setAttribute('aria-label', '不一致，' + locate.title);
+                    locate.className = 'locate-mismatch';
+                    verdict.replaceChildren(locate);
+                }
+                const expected = element('td', check?.expected.value ?? '—');
+                if (check) expected.title = expectedValue(check.expected);
+                row.append(expected, actual, verdict);
             } else row.append(actual);
             body.append(row);
         }
@@ -214,8 +286,9 @@
     }
     function renderObservations() {
         if (!visible) return;
-        const labels = { passed: '当前检查通过', failed: '当前检查失败', not_triggered: '目标场景未触发',
-            inconclusive: '证据不足', pending_review: '待审阅', unavailable: '证据不可用' };
+        const detailLabels = { ...labels, passed: '当前检查通过', reported_pass: '摘要通过 · 未绑定波形预期',
+            failed: '当前检查失败', not_triggered: '目标场景未触发',
+            unavailable: '待复验 · 证据不可用', conflict: '证据冲突 · 请核对采样与预期' };
         const before = document.activeElement?.dataset?.reviewLink;
         const sections = currentRule.variants.map(variant => {
             const section = element('section', undefined, 'run');
@@ -230,9 +303,10 @@
                 section.append(element('p', '正在核对候选与证据…', 'muted'));
                 return section;
             }
-            const label = element('strong', labels[obs.status], 'result');
-            label.dataset.status = obs.status;
-            section.append(label, element('p', obs.text));
+            const state = displayStatus(obs);
+            const label = element('strong', detailLabels[state], 'result');
+            label.dataset.status = state;
+            section.append(label);
             if (obs.issues?.length) {
                 const reasons = { changed: '内容已变更', missing: '文件缺失', unavailable: '无法核验', anchor: '源码锚点不匹配',
                     'run-input': '与仿真运行的输入不符', 'run-artifact': '与仿真运行的产物不符' };
@@ -241,14 +315,22 @@
                     issueList.append(element('li', issue.label + ' · ' + reasons[issue.reason] + '（' + issue.path + '）'));
                 section.append(issueList);
             } else {
-                section.append(element('small', '来源：导入的运行摘要', 'muted'));
+                const report = element('div', undefined, 'report');
+                report.append(element('small', '导入摘要', 'muted'), element('p', obs.text));
+                if (obs.reported && obs.reported !== obs.status) {
+                    const mismatch = obs.samples.flatMap(sample => sample.checks || []).find(check => check.status === 'mismatch');
+                    section.append(element('p', mismatch
+                        ? mismatch.signal + ' · 预期 ' + mismatch.expected.value + '，波形 ' + mismatch.actual
+                        : '导入摘要为通过，绑定采样未能确认。'));
+                }
+                section.append(report);
             }
             const links = element('div', undefined, 'evidence-links');
             const buttons = linkButtons(obs.refs);
             buttons.forEach((node, index) => { node.dataset.reviewLink = obs.refs[index].token; });
             links.append(...buttons);
             section.append(links);
-            for (const ref of obs.refs.filter(ref => ref.hasSample)) section.append(sampleTable(samples.get(ref.token)));
+            for (const ref of obs.refs.filter(ref => ref.hasSample)) section.append(sampleTable(samples.get(ref.token), ref.token));
             return section;
         });
         $('observed').replaceChildren(...sections);
@@ -266,21 +348,53 @@
     $('previous').onclick = () => selectStep(currentStep - 1, true);
     $('next').onclick = () => selectStep(currentStep + 1, true);
     $('refresh').onclick = () => send('refresh');
-    $('reveal').onclick = () => {
-        if (visible) { hideResults(); return; }
+    function acceptObservation(data) {
+        observations.set(data.token, data);
+        outcomes.set(data.token, displayStatus(data));
+        for (const sample of data.samples || []) samples.set(sample.token, sample);
+        for (const ref of data.refs) if (ref.hasSample && !samples.has(ref.token)) send('sample', ref.token);
+    }
+    function showResults(scroll, initialRows) {
         visible = true;
+        $('expected-values').hidden = !currentEvent().expectedValues?.length;
         $('observed').hidden = false;
         $('reveal').setAttribute('aria-expanded', 'true');
         set('reveal', '收起实际结果');
+        if (scroll) {
+            $('verification-title').scrollIntoView({ block: 'start' });
+            revealScroll = document.scrollingElement?.scrollTop;
+        }
+        for (const item of currentEvent().evidence) {
+            const row = initialRows?.find(entry => entry.token === item.token);
+            if (row) acceptObservation(row);
+            else {
+                outcomes.delete(item.token);
+                send('observation', item.token);
+            }
+        }
+        renderBadges();
         renderObservations();
-        $('verification-title').scrollIntoView({ block: 'start' });
-        revealScroll = document.scrollingElement?.scrollTop;
-        for (const item of currentEvent().evidence) send('observation', item.token);
+    }
+    $('reveal').onclick = () => {
+        if (visible) hideResults();
+        else showResults(true);
     };
+    function setMode(mode) {
+        if (quick === (mode === 'quick')) return;
+        quick = mode === 'quick';
+        saved.mode = mode;
+        vscode.setState(saved);
+        $('quick').setAttribute('aria-pressed', String(quick));
+        $('derive').setAttribute('aria-pressed', String(!quick));
+        if (currentRule) selectRule(currentRule, quick ? undefined : currentEvent().id);
+    }
+    $('quick').onclick = () => setMode('quick');
+    $('derive').onclick = () => setMode('derive');
     window.addEventListener('message', ({ data }) => {
         if (!data || data.revision < revision) return;
         if (data.type === 'loading') {
             revision = data.revision;
+            currentRule = overview = undefined;
             hideResults();
             $('content').hidden = true;
             status('正在读取设计讲解…');
@@ -289,19 +403,27 @@
         } else if (data.type === 'review') {
             snapshot = data;
             revision = data.revision;
+            quick = (saved.mode || data.initialMode) !== 'derive';
             set('title', data.title);
             status(data.message || '');
             $('content').hidden = false;
             const rule = data.rules.find(item => item.id === (data.focusRule || saved.rule)) || data.rules[0];
-            selectRule(rule, data.focusEvent || visited.get(rule.id));
+            selectRule(rule, data.focusEvent || (quick ? undefined : visited.get(rule.id)));
+        } else if (data.revision === revision && data.type === 'overview' && overview &&
+            data.interaction === overview.interaction && data.token === currentRule.id) {
+            for (const row of data.rows) outcomes.set(row.token, displayStatus(row));
+            if (!overview.preferred) currentStep = preferredStep();
+            overview = undefined;
+            renderStep(false, data.rows);
+            save();
         } else if (data.revision === revision && data.type === 'architecture-ready') {
             followArchitecture = true;
             showArchitecture(false);
         } else if (data.revision === revision && data.interaction === interaction && data.type === 'observation' && visible &&
             currentEvent()?.evidence.some(item => item.token === data.token)) {
-            observations.set(data.token, data);
+            acceptObservation(data);
+            renderBadges();
             renderObservations();
-            for (const ref of data.refs.filter(ref => ref.hasSample)) send('sample', ref.token);
         } else if (data.revision === revision && data.interaction === interaction && data.type === 'sample' && visible &&
             [...observations.values()].some(obs => obs.refs.some(ref => ref.token === data.token))) {
             samples.set(data.token, data);

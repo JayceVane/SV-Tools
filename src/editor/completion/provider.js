@@ -2,7 +2,8 @@
 
 const { createCompletionIndex } = require('./index');
 const { complete } = require('./engine');
-const { contextAt } = require('./syntax');
+const { contextAt, callAt } = require('./syntax');
+const { signatureAt } = require('./signature');
 
 const KINDS = { keyword: 'Keyword', snippet: 'Snippet', module: 'Module', interface: 'Interface', package: 'Module', class: 'Class',
     typedef: 'TypeParameter', enum: 'Enum', enumMember: 'EnumMember', struct: 'Struct', port: 'Field', parameter: 'Constant', localparam: 'Constant',
@@ -36,7 +37,34 @@ function createCompletionProvider({ vscode, onError = console.warn, sourceCatalo
         });
         return new vscode.CompletionList(items, result.incomplete);
     }
-    return { provideCompletionItems, dispose: index.dispose, index };
+    /** 参数提示复用补全索引快照；只在光标位于调用括号内时启动工程扫描。 */
+    async function provideSignatureHelp(document, position, token) {
+        if (token?.isCancellationRequested) return undefined;
+        const current = index.update(document);
+        const offset = document.offsetAt(position);
+        const cursorContext = contextAt(current.model, offset);
+        if (cursorContext.kind === 'comment') return undefined;
+        if (!callAt(current.model, offset)) return undefined;
+        const snapshot = await index.snapshot(document, token);
+        if (token?.isCancellationRequested) return undefined;
+        const config = vscode.workspace.getConfiguration('svtools.completion', document.uri);
+        const options = { language: document.languageId, uvm: config.get('uvmVersion', '1.2'), standard: config.get('standard', 'auto') };
+        const result = signatureAt(snapshot, offset, options);
+        if (!result) return undefined;
+        const signature = typeof vscode.SignatureInformation === 'function'
+            ? new vscode.SignatureInformation(result.label) : { label: result.label };
+        signature.parameters = result.parameters.map(label => typeof vscode.ParameterInformation === 'function'
+            ? new vscode.ParameterInformation(label) : { label });
+        if (typeof vscode.SignatureHelp === 'function') {
+            const help = new vscode.SignatureHelp();
+            help.signatures = [signature];
+            help.activeSignature = 0;
+            help.activeParameter = result.activeParameter;
+            return help;
+        }
+        return { signatures: [signature], activeSignature: 0, activeParameter: result.activeParameter };
+    }
+    return { provideCompletionItems, provideSignatureHelp, dispose: index.dispose, index };
 }
 
 module.exports = { createCompletionProvider };

@@ -8,21 +8,36 @@ const QUERY_METHODS = new Set(['window', 'values', 'edge']);
 
 /**
  * 单面板数据服务：加载进度、按需查询、取消和关闭共用同一 worker 生命周期。
- * @param {{filePath:string,panel:object,channel?:object,createSession?:(options:object)=>object,getSourceContext?:()=>Promise<object>}} options
- * @returns {{dispose:()=>Promise<void>,loaded:Promise<void>}} 可独立验证，不依赖 vscode 全局。
+ * @param {{filePath:string,panel:object,channel?:object,createSession?:(options:object)=>object,getSourceContext?:()=>Promise<object>,layoutSession?:object}} options
+ * @returns {{dispose:()=>Promise<void>,loaded:Promise<void>,captureLayout:(timeoutMs?:number,options?:{forStorage?:boolean})=>Promise<object|null>}} 可独立验证，不依赖 vscode 全局。
  */
-function bindWaveformPanel({ filePath, panel, channel, createSession = options => new VcdSession(options), getSourceContext, onSourceChange, layoutFiles, imageFiles, onCircuit, onCursors }) {
+function bindWaveformPanel({ filePath, panel, channel, createSession = options => new VcdSession(options), getSourceContext, onSourceChange, layoutFiles, layoutSession, imageFiles, onCircuit, onCursors }) {
     let resolveInitialized, closing;
     const initialized = new Promise(resolve => { resolveInitialized = resolve; });
     const activity = { window: 0, values: 0, edge: 0 };
     let disposed = false, cancelled = false, ready = false, metadata = null, lastProgress = null, loadError = null;
     let cursorSubscribed=false, autoLayout = null, autoLayoutSent = false;
+    const layoutRequests = new Map(); let layoutRequestId = 0;
     const roleAbort = new AbortController();
     let roleTimer, roleVersion = 0, rolePending = false, roleDirty = false, roleRetries = 0;
     const log = text => channel?.appendLine('[VCD] ' + text);
     function send(message) {
         if (disposed || !ready) return;
         Promise.resolve(panel.webview.postMessage(message)).catch(error => { if (!disposed) log('页面消息发送失败：' + error.message); });
+    }
+    async function storeLayout(layout) {
+        if (!layoutSession) return;
+        try { await layoutSession.set(filePath, layout); } catch (error) { log('自动保存布局失败：' + error.message); }
+    }
+    /** 向页面请求当前布局；仿真关闭面板前用它抓取尚未触发自动同步的改动。响应缺失时返回 null，不阻塞仿真。 */
+    function captureLayout(timeoutMs = 750, { forStorage = false } = {}) {
+        if (disposed || cancelled || !ready || !metadata) return Promise.resolve(null);
+        const requestId = ++layoutRequestId;
+        return new Promise(resolve => {
+            const timer = setTimeout(() => { layoutRequests.delete(requestId); resolve(null); }, Math.max(1, Number(timeoutMs) || 750));
+            layoutRequests.set(requestId, layout => { clearTimeout(timer); layoutRequests.delete(requestId); resolve(layout || null); });
+            send({ type: 'layout-request', requestId, forStorage });
+        });
     }
     /** 同名布局只送一次；ready 与加载完成先后不定，ready 之前的消息会被 send 丢弃。 */
     function maybeSendAutoLayout() {
@@ -78,6 +93,16 @@ function bindWaveformPanel({ filePath, panel, channel, createSession = options =
             return;
         }
         if (['link-revealed','circuit-link','circuit-trace'].includes(message.type)) { await circuitLink.receive(message); return; }
+        if (message.type === 'layout-sync') {
+            if (!metadata || cancelled) return;
+            await storeLayout(message.layout);
+            return;
+        }
+        if (message.type === 'layout-response') {
+            const settle = layoutRequests.get(message.requestId);
+            if (settle) settle(message.layout);
+            return;
+        }
         if (message.type === 'close') { panel.dispose(); return; }
         if (message.type === 'cancel') {
             stopRoles();
@@ -93,6 +118,7 @@ function bindWaveformPanel({ filePath, panel, channel, createSession = options =
                 const result = message.type === 'image-save' ? await imageFiles.save(message.params)
                     : message.type === 'image-copy' ? await imageFiles.copy(message.params)
                     : message.type === 'layout-save' ? await layoutFiles.save(message.params) : await layoutFiles.load();
+                if (message.type === 'layout-save' && result) await storeLayout(message.params);
                 send({ type: 'response', requestId: message.requestId, result });
             } catch (error) { send({ type: 'response', requestId: message.requestId, error: error.message }); }
             return;
@@ -112,6 +138,7 @@ function bindWaveformPanel({ filePath, panel, channel, createSession = options =
         if (disposed) return closing;
         resolveInitialized(null);
         disposed = true; metadata = null; lastProgress = null; loadError = null;
+        for (const settle of [...layoutRequests.values()]) settle(null);
         stopRoles();
         circuitLink.dispose();
         messages.dispose(); lifetime.dispose();
@@ -132,6 +159,9 @@ function bindWaveformPanel({ filePath, panel, channel, createSession = options =
         reportState(); log(`已加载 ${path.basename(filePath)}：${(result.fileBytes / 1048576).toFixed(1)} MiB，${result.vars.length} 条信号`);
         // 同名 .svwave.json 自动套用：读到才发送；缺失/超限/非法都静默跳过，不干扰默认视图。
         autoLayout = layoutFiles?.auto ? await layoutFiles.auto().catch(() => null) : null;
+        if (!autoLayout && layoutSession) {
+            try { autoLayout = await layoutSession.get(filePath) || null; } catch (error) { log('读取自动布局记忆失败：' + error.message); }
+        }
         maybeSendAutoLayout();
         return metadata;
     }).catch(async error => {
@@ -140,7 +170,7 @@ function bindWaveformPanel({ filePath, panel, channel, createSession = options =
         loadError = error.message; reportState(); log('加载失败：' + error.message);
         await session.dispose();
     });
-    return { dispose, loaded, initialized, revealSignals:circuitLink.reveal, notifyLink:circuitLink.notify, getMetadata:()=>disposed||cancelled?null:metadata,
+    return { dispose, loaded, initialized, captureLayout, revealSignals:circuitLink.reveal, notifyLink:circuitLink.notify, getMetadata:()=>disposed||cancelled?null:metadata,
         subscribeCursors(enabled){cursorSubscribed=!!enabled;send({type:'circuit-cursor-subscribe',enabled:cursorSubscribed});},
         linkedValues(params){if(disposed||cancelled||!metadata)return Promise.reject(new Error('VCD已关闭或尚未加载'));activity.values++;return session.values(params);},
         getStatus: () => ({ ready, loaded: !!metadata, error: loadError, activity: { ...activity } }) };

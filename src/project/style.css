@@ -80,5 +80,15 @@ header { padding: 8px 8px 6px; }
 .progress-detail { display: grid; gap: 5px; padding: 0 0 12px 12px; overflow-wrap: anywhere; }
 .progress-link { color: var(--vscode-textLink-foreground); text-align: left; padding: 2px 0; }
 .progress-stale { color: var(--vscode-editorWarning-foreground); }
+.progress-reason { display: block; margin-inline-start: 14px; color: var(--vscode-descriptionForeground); }
+.progress-detail summary { cursor: pointer; margin: 4px 0; }
 .progress-failed { color: var(--vscode-editorError-foreground); }
 .progress-accepted { color: var(--vscode-testing-iconPassed, var(--vscode-foreground)); }
+.progress-baseline { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
+.progress-baseline select { max-width: 100%; background: var(--vscode-dropdown-background); color: var(--vscode-dropdown-foreground); border: 1px solid var(--vscode-dropdown-border, var(--vscode-panel-border)); }
+.progress-impact { display: grid; gap: 4px; padding: 6px 0; border-top: 1px solid var(--vscode-panel-border); }
+.progress-requirements { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
+.progress-chip { padding: 1px 6px; border: 1px solid var(--vscode-button-border, var(--vscode-panel-border)); border-radius: 10px; background: var(--vscode-button-secondaryBackground); color: var(--vscode-button-secondaryForeground); }
+.progress-chip[aria-pressed=true] { border-color: var(--vscode-focusBorder); background: var(--vscode-button-background); color: var(--vscode-button-foreground); }
+.progress-impact-run { padding-left: 10px; color: var(--vscode-descriptionForeground); }
+.progress-warning { color: var(--vscode-editorWarning-foreground); }

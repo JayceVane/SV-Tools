@@ -24,10 +24,26 @@ svtools-agent wave export --workspace D:/project --file sim/wave.vcd --signals c
 - `wave values --at`：时间点左闭取值，输出原始位串（`bits`，保留 X/Z）、位宽与解码值（≤64 位整数给 `value` 十六进制；整数类且宽度 2..=64、无 X/Z 时另给 `signed` 补码十进制）。
 - `wave changes`：窗口内全保真跳变枚举（`--from/--to` 含起点）；每信号 `limit`（≤10000）+ `total` + `next` 游标（下一页直接作 `--from`）。
 - `wave edges`：`--kind any|rise|fall|x|z` 沿/未知态搜索；rise/fall 对向量信号需 `--bit`（LSB 起 0），X 之后回到 1 不构成 rise；`--limit` 为命中数上限，超出时 `next` 续查。
-- `wave sample`：按 `--clock` 的 `--clock-edge rise|fall|both` 沿采样多信号（时钟必须 1 位标量，X/Z 不构成沿）；`--where` 可重复且为 AND，条件为 `信号 op 字面量|信号`，op ∈ `==`/`!=`/`contains-x`/`contains-z`，右值唯一命中信号名时做信号对信号比较（首个数据不一致定位）；返回 `scannedEdges`/`matched`/`next`。
+- `wave sample`：按 `--clock` 的 `--clock-edge rise|fall|both` 沿采样多信号（时钟必须 1 位标量，X/Z 不构成沿）；`--where` 可重复且为 AND，条件为 `信号 op 字面量|信号`，op ∈ `==`/`!=`/`contains-x`/`contains-z`，右值唯一命中信号名时做信号对信号比较（首个数据不一致定位）；单个 `--where` 支持 `&&`、`||` 与括号组合原子条件（如 `(tb.a == 1 && tb.b == 1) || tb.c == 1`）。返回 `scannedEdges`/`matched`/`next` 与 `paths[]`（`requestedPath`/`canonicalPath`/`path`/`id`）；别名信号的采样 `values` 同时包含请求路径与规范路径键，可按 `requestedPath` 检查原请求。
 - `wave diff --against`：两份 VCD 同名信号（键为路径+向量 range）双指针对齐比较，默认全部交集或 `--signals` 子集；返回 `firstDiff`、差异区间计数、`differingSignals` 与前 `--limit` 条差异；窗口事件总量超 200 万返回 `truncated=true`。
 
 ## 导出命令
+
+### 只展示与事件相关的轨道
+
+先在检查器日志里找失败沿或首次发生分歧的握手，再决定信号和时间。背压保持通常只需要时钟、下游 ready、valid 和数据。吞吐对比另画一张图，增加上游握手。复位丢弃检查单独画复位与在途数据。优先选 3 至 6 行，每张最多 8 条可见轨道。保留触发条件和能反驳结论的信号。
+
+```powershell
+svtools-agent wave export --workspace D:/project --file sim/wave.vcd --layout hold.svwave.json --focus 55ns --before 30ns --after 30ns --out report/hold --format png
+```
+
+- 用查看器保存的 v1 布局指定顺序、分组、进制、整条总线或位切片和高亮。隐藏行和折叠组不参与。可以叠加 `--signals tb.clk,tb.out_ready,tb.out_valid,tb.out_data` 按原声明路径筛选，顺序仍取自布局。没有布局时用 `--signals` 明确给出完整路径和顺序。路径、宽度、范围须与 VCD/FST 原始声明匹配。逐位导出的总线请直接指定成员位。
+- `--focus` 是游标 A。前后跨度各至少一个 tick，输入转换为最近的整数 tick。布局的旧视窗和游标不会覆盖事件时间。焦点越界拒绝导出，前后文越界则裁切并标记。不要同时传 `--at`、`--at-b`、`--from`、`--to`、`--force`。图片只支持 SVG 或 PNG，输出目录和输入文件放在工作区内。使用新目录或标题保留不同版本。
+- 一次导出生成 SVG、可选的 2 倍 PNG、可回载的局部 `.svwave.json` 和 `.wave.json`。后者记录波形与布局来源、SHA-256、参数数组、实际范围、轨道读值和图片指纹。读取 `data.focus.warnings`，遇到 `dense` 时缩短窗口，`clipped` 表示上下文缺边，`unknown`、`missing`、`incomplete` 需补证。位切片的变化统计与同刻多次变化提示按父信号计算，见 `statsPath`。有 `same_timestamp` 时另查 `wave glitches`。
+- 复验时在同一工作区对原命令追加 `--verify`。只读重绘并逐字节核对记录、图片和局部布局，成功时 `data.verified` 为真。运行环境和字体变化也可能造成 PNG 字节差异。参数数组不含工作区路径，调用时另传 `--workspace`。记录本身的指纹应放入仿真运行记录中。
+- 游标读取时间戳终值。比较检查器在非阻塞赋值前看到的值时，以同次运行的采样日志为准。复验只能确认导出可重现，独立的运行记录才能关联 RTL 输入与仿真波形。
+
+### 其他导出方式
 
 - `wave export`（图像）：时间窗波形图（document 黑白风格）；`--at` 为 A 游标（缺省为窗口起点），`--at-b` 需显式给出，两者都给才画 A/B 两条；`--format svg|png`（PNG 为 2x 栅格化）；`--out` 与 design render 同一目录安全模型；产物为 `artifacts[]`（SVG 必产，PNG 可选）。
 - `wave stats`：多信号窗口统计——每信号 `events`（折叠后事件数，与 changes 同口径）、`transitions`（终值实际跳变数，同值冗余不计）、`firstChange/lastChange`、`hasX/hasZ`、`windowRecords`；`from=0` 时窗口首组初值不算跳变。用于分诊「谁最活跃、谁进入未知态」。
@@ -51,7 +67,7 @@ svtools-agent wave glitches --workspace D:/project --file sim/wave.vcd --signals
 
 结果包含 `evidence.waveformSha256` 和文件字节数；查询和哈希期间变化返回 `SOURCE_CHANGED`。SHA-256 仅标识文件，`sourceBinding=unverified` 不证明当前 RTL 产生该波形，需由报告的实际仿真输入/命令/运行记录建立关联。
 
-`recordingCompleteness=unknown`、`absenceProvesNoGlitches=false`、`acceptance=false`：采集／转换可能折叠中间值；命中须分析，零命中不证明功能、CDC、时序或物理无毛刺。正式报告的必需项和逐项处置见[交付细则](../../svtools-delivery/references/delivery.md#模块验证报告必须包含-δcycle-排查)。
+`semantics` 返回 `recordingCompleteness=unknown`、`absenceProvesNoGlitches=false`、`acceptance=false` 与限制摘要 `limitationSummary`：采集／转换可能折叠中间值；命中须分析，零命中不证明功能、CDC、时序或物理无毛刺。正式报告的必需项和逐项处置见[交付细则](../../svtools-delivery/references/delivery.md#模块验证报告必须包含-δcycle-排查)。
 
 ## 错误码与判定
 

@@ -37,6 +37,56 @@
 
 面板中的设置 Top 会修改所选工程上下文；查看电路的当前文件入口使用任务副本，二者用途不同。
 
+## FPGA 下载与 ILA/VIO 调试
+
+在工程侧边栏选择 Vivado 工程，展开 Vivado 流程，点击「FPGA 下载与 ILA/VIO 调试」。也可在命令面板搜索「Vivado：FPGA 下载与 ILA/VIO 调试」。先核对 Vivado 路径与工程版本。2018.3 工程需使用 2018.3 的安装目录。
+
+1. **扫描 JTAG**。核对线缆、器件、IDCODE 和实际板型。同一型号可能用于不同板卡，型号相符不能保证引脚约束正确。
+2. **选择位流和探针**。当前实现目录只有一份 .bit 时会预选它和同名 .ltx。核对板卡与文件后点击「下载到 PL」，在确认框检查路径和指纹。此操作立即替换 PL 逻辑，不写启动 Flash。仅调试已运行的设计时，选择同版 .ltx，直接点「读取探针」。
+3. **选择触发方式**。先用立即触发检查信号：保留「触发探针 1」为空（或命令行不带 `--trigger`）即可实时采集，此时即使提供 `--trigger-mode` 也会接受并忽略，不参与组合。复现特定事件时，在「触发探针 1」选择信号。例如单比特读有效信号填 `R` 表示上升沿，触发位置填 128 可保留前 128 点。需要多个信号共同触发时点「添加触发信号」，最多 4 个条件，再用「组合逻辑」选择 `AND`（全部成立）、`OR`（任一成立）、`NAND` 或 `NOR`；每个比较串长度需等于对应探针位宽，同一探针只能出现一次。命令行可重复 `--trigger`，并用 `--trigger-mode AND|OR|NAND|NOR` 指定组合方式。每次采集会重置所选 ILA 的比较条件，等待超时或数据不足时显示失败。
+4. **核验结果**。采集成功后，右侧的波形查看器会直接加载本次采集，自动选中 `_TRIGGER`、触发探针、对应方向的突发数据/地址/计数和状态信号，并定位到触发点。可拖动缩放、继续添加或移除信号、切换游标读数，自动复用同名 `.svwave.json` 布局；也可点「独立窗口」在编辑器标签中打开同一波形，或查看 CSV、采集记录和 Vivado 日志。2018.3 导出的 VCD 每个 tick 代表一个采样点，实际时长按 ILA 采样时钟换算。
+5. **VIO 控制**。读取探针后，VIO 区域列出各探针方向、位宽与当前回读值。选择输出并填写值后点击「写入输出」，工具会按位宽写入并逐项回读；点击「脉冲输出」只对当前为低的单比特输出生效。若需要 ILA 在指定事件抓到脉冲引起的变化，在「采集前脉冲」选择低电平单比特输出，工具会先武装 ILA，再发出并恢复脉冲。
+
+面板左侧集中放置连接与下载、ILA 采集、VIO 控制，右侧是内置波形查看器；工具栏和状态栏都使用当前 VS Code 主题。采集进行时右侧显示加载状态，完成后自动切换到完整波形查看器，不再需要跳到独立标签页。
+
+面板内 VIO 读写/脉冲与 ILA 采集复用现有的常驻 Vivado Tcl 会话（`src/vivado/session.js` 的 `VivadoSession`，与 IP/Block Design 共用 `svtools.vivado.session` 开关和 `svtools.vivado.sessionIdleMinutes` 空闲时间）。读取探针、下载或批处理采集后会在后台预热 Hardware Manager 会话；首次等待一次启动，之后连续 VIO 操作和采集只发送短 Tcl，不再重复启动 Vivado、连接 JTAG 和刷新器件。切换扫描、下载、重新读取探针、更换位流/LTX、关闭面板或会话异常时会释放并重建；关闭 `svtools.vivado.session` 时硬件面板回退为逐次批处理。CLI 的每条 `vivado hw` 命令仍是独立批处理进程，因此单次 CLI 命令保留启动开销。
+
+CLI 侧对应 `vivado hw vio list/read/write/pulse`；`capture` 可重复 `--trigger` 并用 `--trigger-mode` 选择多信号组合逻辑，加 `--vio <实例> --pulse <输出>` 可联动单次脉冲。命令参数、数值格式与回读证据见 [Vivado 硬件调试参考](../../skills/svtools-vivado/references/hardware.md)。
+
+若 DONE 为 1 但找不到 ILA，先核对板上设计与 LTX，再检查 Debug Hub 的用户扫描链、时钟和复位。例如 DDR3 例程的 Hub 接在 MIG 输出时钟上，输入时钟有跳变仍需确认低有效复位已释放。由同一板卡上的其他工具占用的 JTAG 目标需先释放。
+
+## DDR3 例程实板核验
+
+`02_FPGA_ddr3_pl_test` 的工程器件为 XC7Z100，使用 Vivado 2018.3。TEC100TAI_V12 上实测原版 `impl_2/top.bit` 下载完成，但看不到 ILA。独立诊断时，参考时钟分频信号有跳变，AA18 的 1024 个复位样本全为低。工程将 AA18 直接传给低有效的 MIG 复位，调试核又依赖 MIG 时钟。
+
+本次在隔离副本中将 MIG 复位输入固定为高，板上出现 `u_ila_0` 的 24 路探针。下面用 RTL 表达这次接线。
+
+```systemverilog
+wire sys_rst = 1'b0;       // 高有效的内部复位请求
+wire sys_rst_n = ~sys_rst; // 接到此例程 MIG 的 .sys_rst(sys_rst_n)
+```
+
+只在确认该板卡和 MIG 的复位极性后使用此接法。它取消了外部复位能力。实测使用临时位流，结束后已恢复原位流。重读原布线检查点时工具报告时序数据校验不一致。原检查点和常高副本在本机重算的 WNS 均为 −0.794 ns，工程随附报告为 +0.177 ns。以下记录仅说明采集窗口内的读写行为，时序收敛仍待确认。
+
+| 触发探针 | 观察位置 | 实测比较 |
+| --- | --- | --- |
+| `mem_test_m0/rd_burst_data_valid` | 有效同拍检查 `rd_burst_data` | 1503 个 256 位样本一致 |
+| `mem_test_m0/wr_burst_data_req` | 请求后下一拍检查 `wr_burst_data` | 1622 个 256 位样本一致 |
+
+两次均用上升沿触发、位置 128、深度 2048。用仓库中的脚本离线核验一个或多个采集目录，每个目录保留 `hardware.json`、`capture.csv` 和 `capture.vcd`。
+
+```powershell
+node scripts/verify-ddr3-ila.cjs 'D:/captures/read' 'D:/captures/write'
+```
+
+脚本核对文件指纹、触发沿、窗口完整性和 `error` 信号。按例程规则，将方向对应的突发地址、`test_cnt` 与计数器低 8 位相加，取低 16 位重复 16 次，独立比较 256 位数据。窗口末拍若恰好发出写请求，下一拍不可见，单独计入 `skippedLast`。
+
+带 VIO 的隔离演示与构建方法见 [example/ddr3-vio](../../example/ddr3-vio/README.md)。同一块板上实测写入 `test_tag=0xA5` 后 `tag_echo=a5`；脉冲 `start_test` 并与写请求上升沿联动采集，得到 2048 个样本且 256 位写数据一致。可对写入目录与联动采集目录运行离线复核：
+
+```powershell
+node scripts/verify-ddr3-vio.cjs 'D:/captures/tag' 'D:/captures/write'
+```
+
 ## 三种电路入口的 Top 策略
 
 | 从哪里进入 | 使用什么 Top |
@@ -55,7 +105,7 @@
 
 Vivado 日志中的 `ERROR` 即使进程退出码为 0，也判定任务失败。先定位具体设计单元、端口、语法、器件或许可错误，再查看完整阶段日志。
 
-IP 管理与 Block Design 的读写默认复用一个常驻 Tcl 会话：启动一次并打开工程，后续操作只发送脚本，不再每次点击都重新启动 Vivado 并重新打开工程。`svtools.vivado.session` 关闭后回退为每次批处理，`svtools.vivado.sessionIdleMinutes` 控制空闲关闭时间（默认 10 分钟）。会话遇到异常、工程或设计文件被外部修改、或需要执行批处理任务时会自动释放并在下次操作时重建。
+IP 管理与 Block Design 的读写默认复用一个常驻 Tcl 会话：启动一次并打开工程，后续操作只发送脚本，不再每次点击都重新启动 Vivado 并重新打开工程。硬件调试面板的 VIO 操作与 ILA 采集同样复用常驻 `VivadoSession`（不打开工程，连接并刷新一次 Hardware Manager）。`svtools.vivado.session` 关闭后回退为每次批处理，`svtools.vivado.sessionIdleMinutes` 控制空闲关闭时间（默认 10 分钟）。会话遇到异常、工程或设计文件被外部修改、或需要执行批处理任务时会自动释放并在下次操作时重建。
 
 ## IP 管理（4.3）
 

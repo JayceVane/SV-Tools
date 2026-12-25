@@ -42,6 +42,7 @@ ${content.shared['image-export.css']}</style></head><body>
 <input id="jumpTime" aria-label="跳转时间" placeholder="时间 / 125 ns"><button id="jump">跳转</button><span class="grow"></span><button id="memoryToggle" disabled title="查看已展开的数组单元">存储器</button><button id="exportImage" title="导出A/B区间或当前视口，选择文档黑白或当前主题">导出图片</button><button id="saveLayout" title="保存可跨仿真复用的 .svwave.json 布局">保存布局</button><button id="loadLayout" title="加载布局，按声明路径匹配当前 VCD">加载布局</button><button id="circuitLink" disabled title="人工确认电路顶层与VCD根实例的对应">关联电路…</button><button id="fullName" title="切换完整层级名称">全名</button>
 </div>
 <div class="cursorStrip"><span class="a" id="cursorA">A —</span><span class="b" id="cursorB">B —</span><span id="delta">Δt —</span><span class="grow"></span><span id="viewRange" class="subtle"></span></div>
+<div id="groupStrip" class="groupStrip" role="toolbar" aria-label="波形分组折叠" hidden></div>
 <main id="layout"><aside id="catalogPane" aria-label="设计信号"><div class="sectionTitle">DESIGN SIGNALS</div><div class="catalogTools">
 <input id="search" type="search" aria-label="搜索层级或信号" placeholder="搜索信号或完整层级…"><select id="scope" aria-label="设计层级"><option value="">全部层级</option></select>
 <label><input id="constants" type="checkbox">显示 parameter 常量</label><span id="signalCount" class="subtle"></span></div>

@@ -46,7 +46,7 @@
 | `titles` | 键是模块类型名。顶层标题也从这里读取，省略时显示顶层模块名。 |
 | `groups` | 外层键是父模块类型名，内层键是该父模块的直接实例名。简图把同一父章同名分组折成卡片，真实章节层级和端口绑定来自伪 SV。 |
 | `walkthroughs` | 键是模块类型名，每步提供 `title`、`description` 和本章的接口连接名 `links`。失效或歧义的引用显示「未定位」。`clockResets` 只填有依据的时钟复位配对。 |
-| `designDocs` | 键是模块类型名，值是模型工作区内的 UTF-8 `.md` 相对路径。可直接绑定交付用的 `design.md`。同类型的参数化章节显示同一份说明。HTML 可在章内展开，PDF 打印正文。报告保留文件路径和哈希，文档里的图片和链接以文字引用显示。 |
+| `designDocs` | 键是模块类型名，值是模型工作区内的 UTF-8 `.md` 相对路径。可直接绑定交付用的 `design.md`，正文参见[模块文档写作建议](module-doc.md)。同类型的参数化章节显示同一份说明。HTML 可在章内展开，PDF 打印正文。报告保留文件路径和哈希，文档里的图片和链接以文字引用显示。 |
 
 生成标题和分组时依据源级角色与连接。`groups` 的 JSON 键顺序可以按阅读顺序整理，图面列序由布局引擎确定。复杂子系统需要独立子章时，在伪 SV 中建立模块并实例化。绑定设计说明时，把对应版本的 Markdown 留在模型工作区，核对章内内容和 CLI 回执的 `data.designDocs`。修改已绑定文档后重新导出，使文档指纹和结构快照一致。
 
@@ -56,7 +56,10 @@
 svtools-agent design check --workspace <architecture-workspace> --top architecture_top --engine struct
 svtools-agent design export --workspace <architecture-workspace> --top architecture_top --format html --out architecture.html
 svtools-agent design export --workspace <architecture-workspace> --top architecture_top --format pdf --out architecture.pdf
+svtools-agent design export --workspace <architecture-workspace> --top architecture_top --format html --out docs/architecture.html --out-relative workspace --force
 ```
+
+显式 `--out` 默认相对调用目录（`--out-relative cwd`）；需要限制在架构工作区内时加 `--out-relative workspace`。省略 `--out` 仍写入 `.svtools/agent/architecture/`。目标已存在须显式 `--force`，不覆盖链接或目录。
 
 导出前逐层检查模块端口和实例连接，确认成组接口已通过 `interface.modport` 声明并连接，遗漏的回到伪 SV 补齐。导出 HTML 后从顶层进入子系统，点开关键接口束核对端点、成员位宽和正反向信号，并核对例外说明与来源映射。检查 `chapterCount`、`interfaceCount`、`diagnostics` 和 `limitations`，沿用已核对的模型导出 PDF。`design check` 回执的 `status`/`errorCount` 决定结构是否可交付：有 error 时导出仍会成功，但文档结论应标为结构未通过，不能只凭生成成功就宣称接口合格。发布时交付伪 SV 和 HTML／PDF，事后报告同时交付来源映射。
 

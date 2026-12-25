@@ -67,6 +67,48 @@ test('真实控制器分组收起、重载和展开不删除成员，并从可�
     next.contextMenu('tb.a').items.find(item=>item.id==='toggle-group-控制').action();await next.flush();assert.equal(next.state.rows.length,3);
 });
 
+test('波形页模板包含分组条容器和折叠/展开样式', () => {
+    const { buildWaveformHtml } = require('../src/waveform/view');
+    const html = buildWaveformHtml(null, { fileName: 'group.vcd', nonce: 'group-test' });
+    assert.match(html, /id="groupStrip"[^>]*role="toolbar"/);
+    assert.match(html, /\.groupStrip\s*\{\s*display:\s*flex/);
+    assert.match(html, /\.groupStrip \.groupChip\[aria-expanded="false"\]/);
+});
+
+test('没有分组时隐藏分组条；多组按首次出现的顺序显示成员数', async () => {
+    const plain = clientHarness(); await plain.flush();
+    assert.equal(plain.node('groupStrip').hidden, true); assert.equal(plain.node('groupStrip').children.length, 0);
+    const h = clientHarness({ fileKey: 'test', selected: ['tb.a','tb.b','tb.c'], groups: { 'tb.a':'控制','tb.b':'控制','tb.c':'数据' } }); await h.flush();
+    const strip = h.node('groupStrip'), chips = () => strip.children.filter(child => child.tagName === 'BUTTON');
+    assert.equal(strip.hidden, false);
+    assert.deepEqual(chips().map(chip => chip.textContent), ['▾ 控制 · 2', '▾ 数据 · 1']);
+    assert.deepEqual(chips().map(chip => chip.attributes['aria-expanded']), ['true', 'true']);
+    assert.match(chips()[0].title, /折叠分组：控制/);
+});
+
+test('分组条逐组折叠/展开并持久化，摘要点击恢复且不改变成员与其它组', async () => {
+    const h = clientHarness({ fileKey: 'test', selected: ['tb.a','tb.b','tb.c'], groups: { 'tb.a':'控制','tb.b':'控制','tb.c':'数据' } }); await h.flush();
+    const strip = h.node('groupStrip'), chips = () => strip.children.filter(child => child.tagName === 'BUTTON');
+    chips()[0].onclick(); await h.flush();
+    assert.deepEqual([...h.state.collapsedGroups], ['控制']);
+    assert.equal(h.state.selected.length, 3);
+    assert.deepEqual([...h.state.rows.map(row => [row.key, row.groupSummary])], [['tb.a','控制'], ['tb.c', null]]);
+    assert.equal(h.state.rows[0].groupCount, 2);
+    assert.equal(chips()[0].textContent, '▸ 控制 · 2'); assert.equal(chips()[0].attributes['aria-expanded'], 'false');
+    assert.equal(chips()[1].textContent, '▾ 数据 · 1'); assert.equal(chips()[1].attributes['aria-expanded'], 'true');
+    assert.deepEqual(h.persisted().collapsedGroups, ['控制']);
+    const next = clientHarness(h.persisted()); await next.flush();
+    assert.deepEqual([...next.state.collapsedGroups], ['控制']); assert.equal(next.state.rows[0].groupSummary, '控制');
+    assert.equal(next.node('groupStrip').children[1].attributes['aria-expanded'], 'false');
+    next.event('pointerdown', 50, 18); next.event('pointerup', 50, 18); await next.flush();
+    assert.deepEqual([...next.state.collapsedGroups], []);
+    assert.deepEqual([...next.state.rows.map(row => row.key)], ['tb.a','tb.b','tb.c']);
+    assert.equal(next.node('groupStrip').children[1].attributes['aria-expanded'], 'true');
+    next.node('groupStrip').children[2].onclick(); await next.flush();
+    assert.deepEqual([...next.state.collapsedGroups], ['数据']);
+    assert.equal(next.state.rows[2].groupSummary, '数据'); assert.equal(next.state.rows[1].groupSummary, null);
+});
+
 test('收起组之后的拖拽槽位按真实成员数计算，拖动摘要移动整个组',async()=>{
     const h=clientHarness({fileKey:'test',selected:['tb.a','tb.b','tb.c'],groups:{'tb.a':'组','tb.b':'组'},collapsedGroups:['组']});await h.flush();
     assert.equal(L.insertionSlot(h.state.rows,['tb.c'],39),2);

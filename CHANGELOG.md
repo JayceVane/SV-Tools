@@ -2,6 +2,63 @@
 
 All notable changes to the SystemVerilog VSCode Extension will be documented in this file.
 
+## [Unreleased]
+
+### Vivado 硬件调试
+
+- 新增 `vivado hw` 命令组与工程侧边栏的「FPGA 下载与 ILA/VIO 调试」面板。`vivado hw scan` 扫描 JTAG 并核对线缆、器件与 IDCODE；`vivado hw program` 下载位流，下载前核对 `.bit` 头中的器件、封装与载荷长度。下载会立即替换 PL 中正在运行的逻辑，不写启动 Flash，也不重建或保存 XPR。
+- `vivado hw probes` 读取同次实现的探针文件，`vivado hw capture` 按 ILA 条件触发采集：最多 4 个条件，用 `AND`、`OR`、`NAND`、`NOR` 组合，不设条件即实时采集。采集结果在面板内置的波形查看器中打开，并保存 CSV、VCD 与回执；样本序号、深度和触发行核对通过才判成功。
+- `vivado hw vio list/read/write/pulse` 读取、写入 VIO 探针并发出单比特脉冲，回执保留写入前的值、请求值与回读值。采集前可以先武装 ILA，再发出并恢复脉冲。面板内的操作复用常驻 Vivado 会话，CLI 的每条命令仍是独立批处理。
+
+### Agent 交付与调试链路
+
+- 验证引擎路由公开 `iverilog`/`xsim` 适配器列表与入口；`doctor` 返回 `engines`、`verificationAdapters`、`verificationEngines`，未启用引擎的失败列出可用引擎和入口。`simulate` 省略 `--engine` 时从验证计划解析，并支持注册适配器的 `run` 路由。
+- 省略 `--fileset` 时按 `--file` 成员和 `--top` 自动匹配文件集，歧义与 `FILE_NOT_IN_CONTEXT` 返回候选文件集和建议命令；绑定 `simulate` 按 `--configuration` 自动带入参数并核对显式 `--parameter`，冲突给出期望/实际值。仿真注入 `SVTOOLS_WORKSPACE`/`SVTOOLS_WORKDIR` 环境与 plusarg，清单和收据记录 `environment`/`plusargs`。
+- 新增只读 `design plan-lint` 检查源码覆盖、架构绑定、验证计划来源/覆盖目标与准备状态（`--strict` 提升 warning）；新增 `design evidence init/collect` 生成模板并汇总多轮运行清单、阶段日志、ΔCycle 报告与证据索引，保留缺口与补充证据。
+- 需求支持 `method`（`simulation`/`synthesis`/`measurement`/`review`/`source-audit`），用例门槛只强制 simulation 需求，非仿真需求以证据 `supplemental[]` 绑定；计划或模块支持 `singleAgent`，进展显式返回 `independentActors=false`，actor 标签不代表独立复审。
+- 新增只读、工具无关的 `coverage review-lint`，校验覆盖率审阅的目标、缺口、豁免、复验和证据引用，可用 `--coverage` 交叉核对实际值。
+- `design export` 显式 `--out` 默认相对调用目录，新增 `--out-relative cwd|workspace` 与 `--force`，目标已存在且无 `--force` 返回 `EEXIST`。
+- `wave sample --where` 支持 `&&`/`||`/括号组合，返回 `paths[]`（`requestedPath`/`canonicalPath`）并在别名采样值中保留请求路径；`wave glitches` 的 `semantics` 增加 `limitationSummary`。
+
+### 设计快照与影响分析
+
+- 新增 `design snapshot`：为当前设计候选保存计划、架构、设计说明、输入及可选一轮仿真运行的受限副本到 `.svtools/agent/snapshots/<name>/`，拒绝覆盖；运行产物缺失或哈希不一致记入 `missing[]`。
+- 新增 `design impact`：只读比较基线快照与当前工作区，列出变化文件、受影响实例、需求、必跑配置／种子与原因，并显式报告基线和映射缺口；不缩减验证计划的必跑矩阵。
+- 设计进展页展开模块时按需读取影响分析，显示基线、变更文件、受影响实例、需求、必跑运行和未知项；支持切换基线快照、按需求筛选并复制带工作区参数的 Agent 命令。
+
+### 设计讲解
+
+- 设计讲解默认快速核验并按风险定位事件，独立推导模式保留，由 `svtools.design.reviewMode` 选择。`review check` 分开报告 `reported_pass`、`conflict`、`inconclusive` 与 `not_triggered`，此前它只核对定版材料是否仍当前。`review pin` 支持用 `simulate` 的运行记录定版。
+- 设计进展页显示待复验的原因，区分尚未验证与上次验证失败。讲解保留波形的信号身份，并支持从冲突采样定位到波形。
+
+### 波形
+
+- 波形布局自动记忆并在跨仿真后恢复；新增可见分组条，可以逐组折叠。暂时缺失的轨道与布局在跨仿真后保留。
+- 按事件时间和当前可见布局导出局部波形，并复验导出结果。活动工程不含当前 testbench 时，并入工作区的 RTL。
+- 修复 Questa 工程的重复声明，恢复 bind 检查器的总线。
+
+### 编辑器
+
+- 悬停接口或模块的类型名、实例名时显示使用卡片，含文档摘要、参数默认值、端口、modport 方向、任务与函数签名、例化配置和定义链接，类型名与实例名可跳转到定义。设计笔记可以绑定到接口或模块声明，悬停时显示笔记摘要。悬浮与定义跳转改为按作用域和工程文件集解析。
+
+### 文档与技能
+
+- 技能文档简化日常 RTL 开发与交接，同一版本的验证证据可以复用。补充模块文档写作建议、双槽缓冲器与两级串联的背压示例，以及 DDR3 例程的 ILA/VIO 演示构建和实板核验记录。
+
+### 示例与测试
+
+- 新增握手与背压基线夹具 `example/rtl-baseline/`，含行为约定、监视器、候选实现、检查与报告脚本；新增 DDR3 例程 ILA 与 VIO 采集的离线复核脚本，并补充波形布局、硬件调试与设计讲解的自动化用例。
+
+### 格式化
+
+- 修复声明组后紧跟 `task`/`function`/`generate` 等结构头时未执行声明列对齐的问题。
+- 新增多行 task/function 命名参数调用的列对齐：`.name(value)` 的 `.name(` 与 `(value)` 两列对齐，结束括号回到调用缩进；支持注释与嵌套表达式，遵循 `instAlignPort`/`reindentOnly`。
+
+### 补全与参数提示
+
+- 新增 task/function 调用的签名帮助（Signature Help），按位置或 `.name(value)` 命名实参高亮当前形参，覆盖本地、跨文件接口任务、类方法与系统调用。
+- 在 task/function 调用括号内输入 `.` 时补全命名形参，过滤已使用参数并保留 Snippet 参数占位。
+
 ## [4.3.1] - 2026-12-11
 
 ### 设计讲解

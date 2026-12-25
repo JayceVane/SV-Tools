@@ -545,3 +545,35 @@ test('task无方向声明的标量与向量共享名称列，portNameGap对最�
         assert.equal(vector.indexOf('tkeep') - vector.indexOf(']') - 1, portNameGap, vector);
     }
 });
+
+
+test('声明组在 task/function/generate/property 等结构关键字前正常收尾对齐', () => {
+    for (const suffix of ['task automatic init();\nendtask\n', 'function int value();\nreturn 0;\nendfunction\n', 'generate\nendgenerate\n', 'property ready_p;\n1;\nendproperty\n']) {
+        const source = 'module demo;\nreg [3:0] id;\nreg wakeup;\n' + suffix + 'endmodule\n';
+        const output = formatStable(source);
+        assert.ok(output.includes('reg [3:0] id    ;\n    reg       wakeup;'), output);
+        assert.equal(significant(output), significant(source));
+    }
+});
+
+test('task 命名参数调用逐项列对齐，结束括号回到调用缩进且不误改其他调用', () => {
+    const source = 'module demo;\ninitial begin\n    s.m_burst(\n        .tdata(data),\n        .tlast(last),\n        .tkeep(keep),\n        .tstrb(strb),\n        .tid(id  ),\n        .tdest(dest),\n        .tuser(user)\n        );\n    obj.call(\n        .short(f(a, b)),\n        .long_name({x, y}), // keep, comment\n        .z()\n        );\n    s.m_burst(.tdata(data), .tid(id));\n    foo(\n        a,\n        b\n        );\nend\nendmodule\n';
+    for (const options of [{}, { useTab: true }, { instAlignPort: false }, { reindentOnly: true }, { alignComma: false }]) {
+        const output = formatStable(source, options);
+        assert.equal(significant(output), significant(source));
+        const lines = output.split('\n').filter(line => /^\s*\.\w+\s*\(/.test(line));
+        const columns = lines.map(line => line.indexOf('('));
+        const aligned = !options.reindentOnly && options.instAlignPort !== false;
+        assert.equal(lines.length, 10, output);
+        assert.equal(new Set(columns.slice(0, 7)).size === 1, aligned, output);
+        assert.equal(new Set(columns.slice(7)).size === 1, aligned, output);
+        if (aligned) {
+            const indent = options.useTab ? '\t\t' : '        ';
+            assert.ok(output.includes('.tid  (id  ),'), output);
+            assert.ok(output.includes('.short    (f(a, b)),'), output);
+            assert.ok(output.includes('.long_name({x, y} ), // keep, comment'), output);
+            assert.ok(output.includes(indent + ');'), output);
+            assert.ok(output.includes('s.m_burst(.tdata(data), .tid(id));'), output);
+        }
+    }
+});

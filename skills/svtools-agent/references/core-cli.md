@@ -21,7 +21,7 @@ svtools-agent format --workspace D:/project --file src/top.sv
 svtools-agent lint --workspace D:/project --file src/top.sv --top top
 ```
 
-`doctor` 返回可用的格式化模块和 Icarus 路径/版本。缺原生模块时运行 `npm ci`、`npm ci --prefix src/native`、`npm run build:native`；Icarus 需另行安装，用 `--iverilog` 指定。显式路径无效会报错。
+`doctor` 返回可用的格式化模块、Icarus 路径/版本、`engines` 与 `verificationAdapters[]`/`verificationEngines`（内置 `iverilog`/`xsim`，扩展适配器列出入口；私有适配器仅在启用后出现）。缺原生模块时运行 `npm ci`、`npm ci --prefix src/native`、`npm run build:native`；Icarus 需另行安装，用 `--iverilog` 指定。显式路径无效会报错。未启用引擎的失败会列出可用引擎与适配器入口。
 
 ### Windows 与 PowerShell
 
@@ -39,7 +39,7 @@ $run.data.waveforms
 
 `--workspace` 默认是进程当前目录。CLI 从工作区发现 XPR 和 `.svtools/projects/*.json`，多个候选时用 `--project` 指定。无工程时扫描工作区 HDL，排除 `.git`、`.svtools`、`.Xil`、依赖和构建目录。
 
-默认使用唯一的设计文件集；`--fileset` 选择仿真文件集，它须包含设计文件集的源码。候选不唯一时拒绝猜测。`--file` 必须属于所选工程。Icarus 目标来自明确文件/top、工程 top，或唯一静态模块声明。
+省略 `--fileset` 时按 `--file` 成员自动匹配文件集，再用 `--top` 缩小；无匹配回退唯一 DesignSrcs。`--fileset` 可显式选择仿真文件集，它须包含设计文件集的源码；上下文候选不唯一时拒绝猜测，在 `data.candidates`/`data.availableFilesets` 返回候选项。文件不属于所选工程或文件集时返回 `FILE_NOT_IN_CONTEXT`，并给出可用文件集与 `suggestedCommand`。Icarus 目标来自明确文件/top、工程 top，或唯一静态模块声明。
 
 配置放工作区 `.svtools/cli.json`，或用 `--config` 指向严格 JSON。可写 `schemaVersion`、`project`、`fileset`、`top`、`includeDirs`、`defines`、`standard`、`iverilog`、`format` 与 `budget`；命令行覆盖同名字段，数组整体替换。未知字段、无效类型和超预算明确失败，CLI 不读取编辑器设置或未保存缓冲区。
 
@@ -68,7 +68,7 @@ svtools-agent circuit trace --workspace D:/project --file src/top.sv --top top -
 
 `elaborate` 只做静态详细化。`rtl` 用原生生成器，默认不改源码，只有 `--out` 才写；接口端口按 modport 展开，方向由 modport 决定，未知 modport 不猜方向，无法忠实表示返回 `GENERATE_FAILED`，不静默省略端口。`circuit trace` 追踪顶层信号 drivers/loads，子模块内部信号需层次路径。
 
-绑定候选用 `simulate --module <id> --configuration <id> --parameter <TB参数=值> --seed <uint32> --case-results cases.json`。`--parameter` 可重复，只覆盖 TB 顶层参数；TB 须向 DUT 传参并读取 `SVTOOLS_SEED`。完整格式见[验证契约](../../svtools-delivery/references/verification.md)。
+绑定候选用 `simulate --module <id> --configuration <id> --parameter <TB参数=值> --seed <uint32> --case-results cases.json`。省略 `--engine` 时从模块 `verificationPlan.engine` 解析；`--configuration` 会按计划自动带入配置参数，显式 `--parameter` 只做核对，冲突时返回期望/实际参数与可用配置。`--parameter` 可重复，只覆盖 TB 顶层参数；TB 须向 DUT 传参并读取 `SVTOOLS_SEED`。运行环境注入 `SVTOOLS_WORKSPACE`/`SVTOOLS_WORKDIR` 并同时以 plusarg（`+SVTOOLS_WORKSPACE`／XSim `-testplusarg`）传入，清单与收据记录 `environment` 和 `plusargs`。完整格式见[验证契约](../../svtools-delivery/references/verification.md)。
 
 ## 后台任务
 

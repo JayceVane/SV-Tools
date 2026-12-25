@@ -16,6 +16,29 @@
 
 布局以当前入口／工程配置为准；需要按源码组织笔记时，可自行启用 `svtools.note.sourceLayout`（编辑器）或在 `note add` 指定 `--note-layout source`（CLI）。新 ID 会包含去扩展名的源码文件名和唯一后缀，正文及侧车跟随源码相对目录存入 `docs/design-notes/`。`--note-layout flat` 保留平铺创建；已有 ID 和路径不自动迁移。读取、检索、历史和导出均支持子目录；同一工作区内的 ID 必须唯一，重复 ID 明确报错。
 
+## 模块级 Note 与接口 hover
+
+正文写法和悬停摘要示例见[模块文档写作建议](module-doc.md)。
+
+给 `interface` 或 `module` 写整体使用说明时，把 `//: 标题 [note:ID]` 放在声明前的注释区（marker 与声明之间只能有空白或注释，不能再有其它 HDL 代码）；也可以用 `//< 标题 [note:ID]` … `//>` 区域包住整个声明。例如：
+
+```systemverilog
+//: axis_if —— AXI4-Stream 端点契约与轻量 BFM [note:nt_axis_if_demo]
+interface axis_if #(
+    parameter int TDATA_W = 32
+);
+endinterface
+```
+
+之后在编辑器悬停该类型名或它的实例名（包括跨文件例化，以及 `axis_if.master m` 这类 modport 类型端口），卡片会显示设计笔记标题、摘要和「打开完整说明」链接：
+
+- 标题取活动笔记的 H1，缺失时回退 marker 标题。
+- 摘要优先取 `模块定位`、`概述`、`摘要`、`说明` 等章节的首段（允许 `1. 模块定位` 这类编号），否则取第一段；表格和代码块不会进入摘要，最多约 260 字。
+- 卡片只显示摘要，不展开全文；点击「打开完整说明」在编辑器旁打开完整笔记。已打开但尚未保存的笔记正文优先于磁盘文件。
+- 活动笔记缺失或不可读时退回普通接口／模块结构卡片，不显示摘要与链接。想让 hover 有摘要，笔记开头应有一段普通文字，不要只放标题或参数表。
+
+这种注释 marker 绑定的模块级 Note 在 `note check` 中仍显示为 `unbound`（不使用 `.anchor.json` 属正常）。接口／模块 hover 只识别声明前的 marker 或包裹声明的 region，不会自动读取选区／具名块的侧车锚点；侧车锚点笔记按下一节在源码中悬停 Note 徽章查看。
+
 ## 选区与具名块
 
 要保持 HDL 原文，保存源码后选中代码并运行「将设计笔记绑定到选区」，或将光标放在 `begin : reset_path … end` 内运行「将设计笔记绑定到具名块」。`reset_path` 是 SystemVerilog 块名，笔记有独立的 ID。正文和定位信息分别存入 `docs/design-notes/<id>.svnote.md` 和 `docs/design-notes/<id>.svnote.anchor.json`。锚点定位成功后，编辑器显示 Note 徽章，可悬停预览。

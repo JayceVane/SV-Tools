@@ -33,7 +33,9 @@ test('领取、提交、独立验证、核验和输入变化失效完整闭环',
     const verify=await claim(f,'verification','verifier',2);await verification(f,state);state=await submit(f,'verifier',verify.token,3,'reports/evidence.json');assert.equal(state.modules[0].verification,'submitted');assert.equal(state.summary.accepted,0);
     state=await success(command(f,'review',['--module','a','--actor','coordinator','--revision','4','--reason','Reviewed specification, original logs, testcase and delta disposition']));assert.equal(state.summary.accepted,1);assert.equal(state.modules[0].independentActors,true);
     await fs.appendFile(path.join(f.root,'reports/tb.sv'),'// changed verification stimulus');state=await success(command(f,'tasks'));assert.equal(state.modules[0].verification,'stale');assert.equal(state.summary.accepted,0);
+    assert.deepEqual(state.modules[0].staleReason, { kind: 'verification_input', path: 'reports/tb.sv' });
     await fs.appendFile(path.join(f.root,'rtl/a.sv'),'// changed DUT');state=await success(command(f,'tasks'));assert.equal(state.modules[0].designCurrent,false);
+    assert.deepEqual(state.modules[0].staleReason, { kind: 'design_input', path: 'rtl/a.sv' });
 });
 test('失败验证可提交显示失败；退回后旧令牌失效并可重新设计',async t=>{const f=await fixture(t);await init(f);const design=await claim(f,'design','d');let state=await submit(f,'d',design.token,1);const verify=await claim(f,'verification','v',2);await verification(f,state,{failed:true});state=await submit(f,'v',verify.token,3,'reports/evidence.json');assert.equal(state.modules[0].verification,'failed');
     const review=await command(f,'review',['--module','a','--actor','c','--revision','4','--reason','Should refuse failed checks']);assert.notEqual(review.exitCode,0);

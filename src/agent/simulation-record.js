@@ -15,7 +15,32 @@ function parameters(values = []) {
     }
     return validation.parameters(result);
 }
-async function create(resolved, { input, top, engine, workDir, defines, extraInputs = [], checkCurrent }) {
+/** --configuration 自动带入计划参数；显式 --parameter 只作核对，冲突时列出期望与实际差异。 */
+function configuredParameters(module, configurationId, values) {
+    const explicit = parameters(values);
+    if (!module) return { parameters: explicit, parameterSources: Object.fromEntries(Object.keys(explicit).map(name => [name, 'cli'])) };
+    const configurations = module.verificationPlan?.configurations || [];
+    let base;
+    if (module.verificationPlan) {
+        const configuration = configurations.find(item => item.id === configurationId);
+        if (!configuration) fail('INVALID_ARGUMENT', '运行配置不在验证计划中：' + configurationId + '；可用配置：' + (configurations.map(item => item.id).join(', ') || '<none>'), {
+            configuration: configurationId, availableConfigurations: configurations.map(item => item.id), parameters: explicit
+        });
+        base = validation.parameters(configuration.parameters);
+    } else base = validation.parameters(module.parameters || {});
+    const conflicts = [], parameterSources = {};
+    for (const [name, value] of Object.entries(base)) parameterSources[name] = 'plan';
+    for (const [name, value] of Object.entries(explicit)) {
+        if (!Object.hasOwn(base, name) || base[name] !== value) conflicts.push({ name, expected: Object.hasOwn(base, name) ? base[name] : null, actual: value });
+        else parameterSources[name] = 'cli';
+    }
+    if (conflicts.length) fail('INVALID_ARGUMENT', '显式参数与验证计划配置冲突：' + conflicts.map(item => item.name + ' 期望 ' + (item.expected ?? '<未声明>') + '，实际 ' + item.actual).join('；'), {
+        configuration: configurationId, conflicts, expectedParameters: base, actualParameters: explicit,
+        availableConfigurations: configurations.map(item => item.id)
+    });
+    return { parameters: base, parameterSources };
+}
+async function create(resolved, { input, top, entry, engine, workDir, defines, environment, extraInputs = [], checkCurrent }) {
     const root = resolved.options.workspace, sources = new Map(resolved.context.files.concat(resolved.context.constraints).map(item => [item.path, item.path]));
     for(const source of resolved.options.sources||[])sources.set(path.resolve(root,source),source);
     const caseName = input.caseResults || (input.module ? 'cases.json' : undefined);
@@ -31,12 +56,15 @@ async function create(resolved, { input, top, engine, workDir, defines, extraInp
     }
     const seed = String(input.seed ?? '0');
     if (!/^\d{1,10}$/.test(seed) || Number(seed) > 4294967295) fail('INVALID_ARGUMENT', '--seed 必须为 uint32 十进制数');
-    const runConfig = { top, engine, parameters: parameters(input.parameter), defines, seed, configuration: input.configuration || 'default' };
+    const configuration = input.configuration || 'default';
+    const configured = configuredParameters(module, configuration, input.parameter);
+    const runConfig = { top, engine, parameters: configured.parameters, parameterSources: configured.parameterSources, defines, seed, configuration };
     if (module) {
         const issues = []; validation.runConfiguration(module, { runConfig }, issues, 'simulation');
-        if (issues.length) fail('INVALID_ARGUMENT', issues[0].message);
+        if (issues.length) fail('INVALID_ARGUMENT', issues[0].message, issues[0].details || { runConfig, issues });
     }
     for (const source of extraInputs) sources.set(path.resolve(root, source), source);
+    if (entry) sources.set(entry, entry);
     const inputs = [];
     for (const absolute of sources.keys()) {
         const relative = path.relative(root, absolute).replace(/\\/g, '/');
@@ -86,7 +114,11 @@ async function create(resolved, { input, top, engine, workDir, defines, extraInp
                 if (module) validation.cases(module, { cases }, caseIssues, 'simulation');
             } catch (cause) { caseIssues = [{ check: 'simulation', message: '功能用例结果不可用：' + cause.message }]; }
         }
-        const manifest = { schemaVersion: 1, kind: 'simulation-run', runId: randomUUID(), candidateId: candidate, inputs: identity, runConfig, stages, waveforms,
+        const injectedEnvironment = environment ? { ...environment } : undefined;
+        const plusargs = { SVTOOLS_SEED: seed, ...(environment?.SVTOOLS_WORKSPACE ? { SVTOOLS_WORKSPACE: environment.SVTOOLS_WORKSPACE } : {}) };
+        const manifest = { schemaVersion: 1, kind: 'simulation-run', runId: randomUUID(), candidateId: candidate,
+            entry: entry && path.relative(root, entry).split(path.sep).join('/'), inputs: identity, runConfig, stages, waveforms,
+            ...(injectedEnvironment ? { environment: injectedEnvironment, plusargs } : {}),
             sourceCurrent, sourceIssues, sourceBinding: 'checked-before-and-after', functionalProof: false, caseResults, completed: !error, error: error?.code || null };
         const manifestPath = path.join(workDir, 'run.json');
         await fs.writeFile(manifestPath, JSON.stringify(manifest, null, 2) + '\n', { flag: 'wx' });
@@ -94,6 +126,7 @@ async function create(resolved, { input, top, engine, workDir, defines, extraInp
         for (const stage of stages.filter(item => ['compile', 'simulation'].includes(item.kind))) {
             const receipt = { schemaVersion: 1, kind: stage.kind, candidateId: candidate, inputs: identity, runConfig, run, exitCode: stage.exitCode, completed: stage.completed,
                 status: stage.status === 'passed' && sourceCurrent && (stage.kind !== 'simulation' || !error && !caseIssues.length) ? 'passed' : 'failed', log: stage.log,
+                ...(injectedEnvironment ? { environment: injectedEnvironment, plusargs } : {}),
                 ...(stage.kind === 'simulation' ? { cases, waveforms } : {}) };
             const file = path.join(workDir, stage.kind + '-receipt.json');
             await fs.writeFile(file, JSON.stringify(receipt, null, 2) + '\n', { flag: 'wx' }); receipts[stage.kind] = await ref(file);

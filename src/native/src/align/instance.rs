@@ -186,7 +186,7 @@ pub fn align_instance(
 
 /// Align instance port bindings (one per line, aligned).
 /// Replicates Python `VerilogBeautifier.alignInstanceBinding()`.
-fn align_instance_binding(txt: &str, ilvl: usize, options: &FormatOptions, indent: &str) -> String {
+pub(crate) fn align_instance_binding(txt: &str, ilvl: usize, options: &FormatOptions, indent: &str) -> String {
     let mut txt = txt.to_string();
 
     if options.one_bind_per_line() {

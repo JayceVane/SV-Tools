@@ -1,7 +1,14 @@
 'use strict';
 
+const fs = require('node:fs/promises');
+const path = require('node:path');
 const { createCompletionProvider } = require('./completion/provider');
-const { SOURCE_EXCLUDE_GLOB, isExcludedSourcePath } = require('../workspace/source-policy');
+const { parseDocument } = require('./completion/syntax');
+const typeInfo = require('./type-info');
+const { noteSummary } = require('./note-summary');
+const noteFiles = require('../design/note-files');
+
+const NOTE_OPEN_COMMAND = 'svtools.note.openLinked';
 
 /** @param {{vscode: object, loadNativeModule: () => object|null}} deps @returns {object} 大纲、定义、补全和Hover Provider。 */
 function createLanguageProviders({ vscode, loadNativeModule, sourceCatalog }) {
@@ -77,54 +84,74 @@ function createLanguageProviders({ vscode, loadNativeModule, sourceCatalog }) {
         }
     }
 
-    // ── Go to Definition (module instance → source file) ──────────
+    // ── Go to Definition / 类型定义查找 ───────────────────────────
 
-    const MODULE_DEF_RE = /^\s*module\s+(\w+)/gm;
+    function relativePathOf(uri) {
+        try { return vscode.workspace.asRelativePath(uri); } catch { return String(uri ?? ''); }
+    }
 
-    /**
-     * Search workspace files for a module definition by name.
-     * Returns { uri, line } or null.
-     */
-    async function findModuleDefinition(moduleName) {
-        const files = await vscode.workspace.findFiles(
-            '**/*.{v,sv,vh,svh}',
-            SOURCE_EXCLUDE_GLOB
-        );
-        for (const uri of files) {
-            if (isExcludedSourcePath(uri.fsPath)) continue;
-            try {
-                const doc = await vscode.workspace.openTextDocument(uri);
-                const text = doc.getText();
-                MODULE_DEF_RE.lastIndex = 0;
-                let match;
-                while ((match = MODULE_DEF_RE.exec(text)) !== null) {
-                    if (match[1] === moduleName) {
-                        const pos = doc.positionAt(match.index + match[0].indexOf(moduleName));
-                        return { uri, line: pos.line };
-                    }
-                }
-            } catch (e) {
-                // skip unreadable files
+    function uriString(uri) {
+        try {
+            const value = typeof uri?.toString === 'function' ? uri.toString() : String(uri ?? '');
+            return value && value !== '[object Object]' ? value : '';
+        } catch { return ''; }
+    }
+
+    function lineAtOffset(document, text, offset) {
+        if (typeof document?.positionAt === 'function') {
+            try { return document.positionAt(offset).line; } catch { /* fall through */ }
+        }
+        return text.slice(0, offset).split(/\r?\n/).length - 1;
+    }
+
+    function offsetAtPosition(document, text, position) {
+        if (typeof document.offsetAt === 'function') {
+            try { return document.offsetAt(position); } catch { /* fall through */ }
+        }
+        let start = 0, line = 0;
+        while (line < position.line) {
+            const newline = text.indexOf('\n', start);
+            if (newline < 0) break;
+            start = newline + 1;
+            line++;
+        }
+        return start + position.character;
+    }
+
+    // 与补全共享当前工程、未保存文档和解析预算，不能按文件枚举顺序选择定义。
+    async function typeDefinitions(typeName, document) {
+        const name = typeInfo.bareTypeName(typeName);
+        const { records, incomplete } = await completion.index.snapshot(document);
+        const matches = [];
+        for (const record of records) {
+            const { uri, model } = record;
+            for (const scope of model.scopes) {
+                if (scope.name !== name || !typeInfo.TYPE_KINDS.has(scope.kind)) continue;
+                const line = lineAtOffset(record.document, model.text, scope.symbol?.start ?? scope.start);
+                matches.push({ uri, line, text: model.text, model, scope, kind: scope.kind });
             }
         }
-        return null;
+        return { matches, incomplete };
+    }
+
+    async function definitionLocations(typeName, document) {
+        const { matches, incomplete } = await typeDefinitions(typeName, document);
+        if (!matches.length || (incomplete && matches.length === 1)) return null;
+        const locations = matches.map(def => new vscode.Location(def.uri, new vscode.Position(def.line, 0)));
+        return locations.length === 1 ? locations[0] : locations;
     }
 
     /**
-     * Provide Go to Definition for module instances
+     * 提供 Go to Definition：例化名、例化类型名、interface 类型名和 interface 类型端口。
      */
     async function provideDefinition(document, position) {
         const wordRange = document.getWordRangeAtPosition(position, /[A-Za-z_]\w*/);
         if (!wordRange) return null;
 
         const word = document.getText(wordRange);
+        if (!word) return null;
 
-        // Check if this word is a module instantiation:
-        // pattern: <module_name> #(...) <inst_name> (  or  <module_name> <inst_name> (
-        const lineText = document.lineAt(position.line).text;
-        const beforeWord = lineText.substring(0, wordRange.start.character).trimEnd();
-
-        // Skip if the word is a keyword or looks like a port/signal
+        // 跳过关键字，避免把声明关键字当作类型。
         const svKeywords = new Set([
             'module', 'endmodule', 'input', 'output', 'inout', 'wire', 'reg',
             'logic', 'always', 'assign', 'begin', 'end', 'if', 'else', 'case',
@@ -138,99 +165,163 @@ function createLanguageProviders({ vscode, loadNativeModule, sourceCatalog }) {
         ]);
         if (svKeywords.has(word)) return null;
 
-        // Heuristic: the word is likely a module type if it's at the start of
-        // a statement (possibly after whitespace) and followed by # or an
-        // instance name + (
+        const documentText = document.getText();
+        const offset = offsetAtPosition(document, documentText, wordRange.start);
+        let model;
+        try { model = parseDocument(documentText); } catch { /* 交给下面的文本兜底 */ }
+        if (model) {
+            const reference = typeInfo.referenceForWord(model, word, offset);
+            if (reference) return definitionLocations(reference.type, document);
+        }
+
+        // 原有文本启发式：支持“module_type u_inst (”和“module_type #(...) u_inst”。
+        const lineText = document.lineAt(position.line).text;
+        const beforeWord = lineText.substring(0, wordRange.start.character).trimEnd();
         const afterWord = lineText.substring(wordRange.end.character).trimStart();
-        const looksLikeInst =
-            afterWord.startsWith('#') ||
-            afterWord.startsWith('(') ||
-            /^[A-Za-z_]\w*\s*[#(]/.test(afterWord);
-
-        // Also match when cursor is on the module type in "module_type u_inst ("
+        const looksLikeInst = afterWord.startsWith('#') || afterWord.startsWith('(')
+            || /^[A-Za-z_]\w*\s*[#(]/.test(afterWord);
         if (!looksLikeInst && !beforeWord.match(/^[.]$/)) {
-            // Check previous non-empty content — if it's start of line or after ;
-            // it could still be a module type
-            if (beforeWord !== '' && !beforeWord.endsWith(';') && !beforeWord.endsWith(')')) {
-                return null;
-            }
+            if (beforeWord !== '' && !beforeWord.endsWith(';') && !beforeWord.endsWith(')')) return null;
         }
 
-        const result = await findModuleDefinition(word);
-        if (result) {
-            return new vscode.Location(
-                result.uri,
-                new vscode.Position(result.line, 0)
-            );
-        }
-        return null;
+        return definitionLocations(word, document);
     }
 
     // 补全由独立语义索引和规范目录驱动，不依赖原生模块可用性。
     const completion = createCompletionProvider({ vscode, sourceCatalog });
-    const { provideCompletionItems } = completion;
+    const { provideCompletionItems, provideSignatureHelp } = completion;
 
     // ── Hover ─────────────────────────────────────────────────────
 
+    function sameFilePath(left, right) {
+        try {
+            const a = path.resolve(left), b = path.resolve(right);
+            return process.platform === 'win32' ? a.toLowerCase() === b.toLowerCase() : a === b;
+        } catch { return false; }
+    }
+
+    async function readDesignNote(root, id) {
+        const location = await noteFiles.resolveNotePath(root, id);
+        const notePath = path.join(root, location);
+        const open = (vscode.workspace.textDocuments || [])
+            .find(document => document.uri?.fsPath && sameFilePath(document.uri.fsPath, notePath));
+        if (open && typeof open.getText === 'function') return open.getText();
+        return fs.readFile(notePath, 'utf8');
+    }
+
+    /** 从类型声明的 marker/region 读取设计笔记标题与摘要；只返回摘要，不把整篇笔记塞进 hover。 */
+    async function resolveTypeNote(def) {
+        const attachment = typeInfo.declarationNote(def.text, def.model, def.scope);
+        if (!attachment?.id) return null;
+        let folder;
+        try {
+            if (typeof vscode.workspace.getWorkspaceFolder !== 'function') return null;
+            folder = vscode.workspace.getWorkspaceFolder(def.uri);
+        } catch { return null; }
+        if (!folder) return null;
+        const root = typeof folder.uri === 'string' ? folder.uri : folder.uri?.fsPath;
+        const folderUri = uriString(folder.uri);
+        if (!root || !folderUri) return null;
+        try {
+            const content = await readDesignNote(root, attachment.id);
+            const info = noteSummary(content, attachment.title);
+            const args = encodeURIComponent(JSON.stringify([folderUri, attachment.id]));
+            return {
+                id: attachment.id,
+                title: info.title || attachment.title || '设计笔记',
+                summary: info.summary,
+                href: 'command:' + NOTE_OPEN_COMMAND + '?' + args,
+            };
+        } catch {
+            return null; // 笔记缺失或不可读时退回普通结构卡片
+        }
+    }
+
+    async function currentTypeHover(document, model, scope, wordRange) {
+        const text = document.getText();
+        const line = lineAtOffset(document, text, scope.symbol?.start ?? scope.start) + 1;
+        const note = await resolveTypeNote({ uri: document.uri, text, model, scope });
+        const md = new vscode.MarkdownString();
+        md.appendMarkdown(typeInfo.typeHoverMarkdown({
+            text, model, scope, line,
+            relativePath: relativePathOf(document.uri), href: uriString(document.uri), note,
+        }));
+        if (note?.href) md.isTrusted = { enabledCommands: [NOTE_OPEN_COMMAND] };
+        return new vscode.Hover(md, wordRange);
+    }
+
+    async function buildTypeHover(document, typeName, wordRange, reference) {
+        const { matches, incomplete } = await typeDefinitions(typeName, document);
+        if (!matches.length) return null;
+        if (matches.length > 1 || incomplete) {
+            const reason = matches.length > 1 ? '存在多个定义，请通过“转到定义”选择' : '源码索引不完整，无法确认唯一定义';
+            return new vscode.Hover(new vscode.MarkdownString(`\`${typeName}\` · ${reason}`), wordRange);
+        }
+        const [def] = matches;
+        const relativePath = relativePathOf(def.uri);
+        const href = uriString(def.uri);
+        const md = new vscode.MarkdownString();
+        const note = await resolveTypeNote(def);
+        md.appendMarkdown(typeInfo.typeHoverMarkdown({
+            text: def.text, model: def.model, scope: def.scope, line: def.line + 1,
+            relativePath, href, reference, note,
+        }));
+        if (note?.href) md.isTrusted = { enabledCommands: [NOTE_OPEN_COMMAND] };
+        return new vscode.Hover(md, wordRange);
+    }
+
     /**
-     * Provide hover information for module instances and signals
+     * 提供 module/interface 例化、类型名以及当前文件成员的悬停信息。
+     * 例化识别使用与补全相同的 JS 语法模型，因此参数化接口也能正确对应到 m/s。
      */
     async function provideHover(document, position) {
         const wordRange = document.getWordRangeAtPosition(position, /[A-Za-z_]\w*/);
         if (!wordRange) return null;
 
         const word = document.getText(wordRange);
-        const native = loadNativeModule();
-        const lineText = document.lineAt(position.line).text;
+        if (!word) return null;
+        const text = document.getText();
+        const offset = offsetAtPosition(document, text, wordRange.start);
+        let model;
+        try { model = parseDocument(text); } catch { /* 留给 native/文本兜底 */ }
 
-        // 1. Check if hovering on an instance name → resolve its module type
-        if (native && native.extractSymbols) {
-            try {
-                const result = native.extractSymbols(document.getText());
-                for (const sym of result.symbols) {
-                    if (!sym.children) continue;
-                    for (const child of sym.children) {
-                        if (child.name === word && child.kind === 'Instance') {
-                            // child.detail holds the module type name from tree-sitter
-                            const moduleType = child.detail;
-                            if (moduleType) {
-                                const hover = await buildModuleTypeHover(moduleType, native, wordRange);
-                                if (hover) return hover;
-                            }
-                            // Fallback: basic instance info
-                            const md = new vscode.MarkdownString();
-                            md.appendCodeblock(`${moduleType || 'module'} ${child.name}`, 'systemverilog');
-                            md.appendMarkdown(`*Instance* in \`${sym.name}\` (line ${child.startLine})`);
-                            return new vscode.Hover(md, wordRange);
-                        }
-                    }
-                }
-            } catch (e) { /* ignore */ }
+        // 1. 例化（类型名或实例名）以及 interface 类型端口：复用 JS 语法模型。
+        if (model) {
+            const reference = typeInfo.referenceForWord(model, word, offset);
+            if (reference) {
+                const hover = await buildTypeHover(document, reference.type, wordRange, reference);
+                if (hover) return hover;
+                const md = new vscode.MarkdownString();
+                md.appendCodeblock(`${reference.type} ${reference.name}`, 'systemverilog');
+                md.appendMarkdown(reference.kind === 'instance'
+                    ? `*Instance* in \`${reference.scopeName || '?'}\` — definition not found in workspace`
+                    : `*Port* in \`${reference.scopeName || '?'}\` — definition not found in workspace`);
+                return new vscode.Hover(md, wordRange);
+            }
+            const declared = typeInfo.findTypeScope(model, word);
+            if (declared && declared.symbol?.start === offset) return currentTypeHover(document, model, declared, wordRange);
         }
 
-        // 2. Check if hovering on a module type name in instantiation context
+        // 2. 文本兜底：当前文件解析失败时仍按“类型名后跟 #(...)/(”识别。
+        const lineText = document.lineAt(position.line).text;
         const afterWord = lineText.substring(wordRange.end.character).trimStart();
-        const looksLikeModuleType =
-            afterWord.startsWith('#') ||
-            afterWord.startsWith('(') ||
-            /^[A-Za-z_]\w*\s*[#(]/.test(afterWord);
-
+        const looksLikeModuleType = afterWord.startsWith('#') || afterWord.startsWith('(')
+            || /^[A-Za-z_]\w*\s*[#(]/.test(afterWord);
         if (looksLikeModuleType) {
-            const hover = await buildModuleTypeHover(word, native, wordRange);
+            const hover = await buildTypeHover(document, word, wordRange);
             if (hover) return hover;
         }
 
-        // 3. Check current file symbols (ports, signals, params, module names)
+        // 3. 当前文件成员（端口、信号、参数）；native 仅作成员名称兜底，不处理实例。
+        const native = loadNativeModule();
         if (native && native.extractSymbols) {
             try {
-                const result = native.extractSymbols(document.getText());
+                const result = native.extractSymbols(text);
                 for (const sym of result.symbols) {
-                    if (sym.name === word) {
-                        return buildSymbolHover(sym);
-                    }
+                    if (sym.name === word) return buildSymbolHover(sym, document.uri, wordRange);
                     if (sym.children) {
                         for (const child of sym.children) {
-                            if (child.name === word) {
+                            if (child.name === word && child.kind !== 'Instance') {
                                 const md = new vscode.MarkdownString();
                                 md.appendCodeblock(child.detail || `${child.kind} ${child.name}`, 'systemverilog');
                                 md.appendMarkdown(`*${child.kind}* in \`${sym.name}\` (line ${child.startLine})`);
@@ -241,60 +332,10 @@ function createLanguageProviders({ vscode, loadNativeModule, sourceCatalog }) {
                 }
             } catch (e) { /* ignore */ }
         }
-
         return null;
     }
 
-    /**
-     * Extract module type name from an instantiation line.
-     * e.g. "fifo_module u_fifo (" → "fifo_module"
-     *      "fifo_module #(.W(8)) u_fifo (" → "fifo_module"
-     */
-    function extractModuleTypeFromLine(lineText, instanceName) {
-        const trimmed = lineText.trim();
-        // Pattern: <module_type> [#(...)] <instance_name> (
-        const re = new RegExp(`([A-Za-z_]\\w*)\\s*(?:#\\s*\\([^)]*\\)\\s*)?${instanceName}\\s*\\(`);
-        const m = trimmed.match(re);
-        if (m && m[1] !== instanceName) {
-            return m[1];
-        }
-        // Simpler: first word on the line if instance name is the second word
-        const words = trimmed.split(/\s+/);
-        if (words.length >= 2 && words[1] === instanceName) {
-            return words[0];
-        }
-        return null;
-    }
-
-    /**
-     * Build hover card for a module type: search workspace, parse, show ports/params
-     */
-    async function buildModuleTypeHover(moduleName, native, wordRange) {
-        const def = await findModuleDefinition(moduleName);
-        if (!def) return null;
-
-        try {
-            const targetDoc = await vscode.workspace.openTextDocument(def.uri);
-            if (native && native.extractSymbols) {
-                const result = native.extractSymbols(targetDoc.getText());
-                const mod = result.symbols.find(s => s.name === moduleName);
-                if (mod) {
-                    return buildSymbolHover(mod, def.uri, wordRange);
-                }
-            }
-            // Fallback: link only
-            const md = new vscode.MarkdownString();
-            md.appendMarkdown(`**module** \`${moduleName}\`\n\n`);
-            md.appendMarkdown(`Defined in [${vscode.workspace.asRelativePath(def.uri)}:${def.line + 1}](${def.uri}#L${def.line + 1})`);
-            return new vscode.Hover(md, wordRange);
-        } catch (e) {
-            return null;
-        }
-    }
-
-    /**
-     * Build a hover card for a symbol with its children summary
-     */
+    /** 老的结构摘要卡片，仅在 parseDocument 失败时作为当前文件符号兜底。 */
     function buildSymbolHover(sym, uri, wordRange) {
         const md = new vscode.MarkdownString();
         md.appendCodeblock(`${sym.kind.toLowerCase()} ${sym.name}`, 'systemverilog');
@@ -306,17 +347,11 @@ function createLanguageProviders({ vscode, loadNativeModule, sourceCatalog }) {
 
             if (params.length > 0) {
                 md.appendMarkdown(`**Parameters** (${params.length})\n\n`);
-                md.appendCodeblock(
-                    params.map(p => p.detail || p.name).join('\n'),
-                    'systemverilog'
-                );
+                md.appendCodeblock(params.map(p => p.detail || p.name).join('\n'), 'systemverilog');
             }
             if (ports.length > 0) {
                 md.appendMarkdown(`**Ports** (${ports.length})\n\n`);
-                md.appendCodeblock(
-                    ports.map(p => p.detail || p.name).join('\n'),
-                    'systemverilog'
-                );
+                md.appendCodeblock(ports.map(p => p.detail || p.name).join('\n'), 'systemverilog');
             }
             if (others.length > 0) {
                 md.appendMarkdown(`**Internal** (${others.length}): `);
@@ -327,14 +362,20 @@ function createLanguageProviders({ vscode, loadNativeModule, sourceCatalog }) {
         }
 
         if (uri) {
-            md.appendMarkdown(`Defined in [${vscode.workspace.asRelativePath(uri)}:${sym.startLine}](${uri}#L${sym.startLine})`);
+            const href = uriString(uri);
+            if (href) md.appendMarkdown(`Defined in [${relativePathOf(uri)}:${sym.startLine}](${href}#L${sym.startLine})`);
+            else md.appendMarkdown(`Line ${sym.startLine}–${sym.endLine}`);
         } else {
             md.appendMarkdown(`Line ${sym.startLine}–${sym.endLine}`);
         }
 
         return new vscode.Hover(md, wordRange);
     }
-    return { provideDocumentSymbols, provideDefinition, provideCompletionItems, provideHover, dispose: completion.dispose };
+
+    return { provideDocumentSymbols, provideDefinition, provideCompletionItems, provideSignatureHelp, provideHover,
+        dispose: () => {
+            completion.dispose();
+        } };
 }
 
-module.exports = { createLanguageProviders };
+module.exports = { createLanguageProviders, NOTE_OPEN_COMMAND };

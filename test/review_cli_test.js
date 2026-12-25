@@ -7,6 +7,7 @@ const { createHash } = require('node:crypto');
 const assert = require('node:assert/strict');
 const test = require('node:test');
 const { run } = require('../src/cli/main');
+const { findIverilogBinDir } = require('../src/toolchains/iverilog');
 
 const HDL = 'module pipe(input logic clk, input logic i_valid, output logic o_valid);\n' +
     '  always_ff @(posedge clk) o_valid <= i_valid;\n' +
@@ -103,6 +104,7 @@ test('review pin 在唯一运行记录时无需 --run，多条候选要求显式
 
     await runRecord(root, '1700000000000-22222222-2222-2222-2222-222222222222.json', 'sim/tb.sv');
     const single = await ok('review', 'pin', '--note', note.id);
+    assert.equal(single.checkLine, null, '没有检查位置时不能把首行当作检查器');
     assert.equal(single.run, '.svtools/agent/review-runs/1700000000000-22222222-2222-2222-2222-222222222222.json');
 
     await runRecord(root, '1700000000001-33333333-3333-3333-3333-333333333333.json', 'sim/tb.sv');
@@ -147,4 +149,187 @@ test('review validate 报出字段位置，缺失清单与缺失 Note 使用各�
     const noNote = await cli('review', 'pin', '--note', 'nt_absent');
     assert.equal(noNote.exitCode, 2);
     assert.equal(noNote.output.diagnostics[0].code, 'NOTE_NOT_FOUND');
+});
+
+test('review check 区分导入通过、采样冲突、不确定、未触发和缺失观察，失效时收回判断', async t => {
+    const { write, cli, ok } = await workspace(t);
+    const vcd = '$timescale 1 ns $end\n$scope module tb $end $var wire 4 ! hits [3:0] $end $upscope $end $enddefinitions $end\n#0 bxxxx !\n#10 b0011 !\n';
+    await write('pipe.sv', HDL);
+    await write('trace.vcd', vcd);
+    const event = (id, status, value, at = '10 ns', signal = 'tb.hits') => ({
+        id, title: id, expected: 'count', flow: [{ label: 'hold', detail: 'compare' }], refs: [],
+        expectedValues: [{ id: 'n', label: 'count', encoding: 'unsigned', value }],
+        observations: [{ variant: 'a', status, text: 'summary', refs: [{ file: 'wave', label: 'sample',
+            sample: { at, signals: [signal], expect: [{ signal, id: 'n' }] } }] }],
+    });
+    await write('svtools.review.json', JSON.stringify({ schemaVersion: 1, title: 'hold',
+        files: [{ id: 'rtl', path: 'pipe.sv', sha256: sha(HDL) }, { id: 'wave', path: 'trace.vcd', sha256: sha(vcd) }],
+        rules: [{ id: 'rule', title: 'hold', module: 'pipe', contract: 'hold', mechanism: 'register', stimulus: 'stall', checker: 'count',
+            variants: ['a', 'b'].map(id => ({ id, label: id, inputs: ['rtl'] })),
+            events: [event('matches', 'passed', '3'), event('conflict', 'passed', '4'),
+                event('unknown', 'passed', '3', '0 ns'), event('missing', 'passed', '3', '10 ns', 'tb.missing'),
+                event('coverage', 'not_triggered', '3'), event('failure', 'failed', '3')] }],
+    }));
+    const list = await ok('review', 'list');
+    assert.deepEqual(list.rules[0].reported, { passed: 4, unobserved: 6, failed: 1, not_triggered: 1 });
+    const checked = await ok('review', 'check');
+    assert.equal(checked.stale, 0);
+    assert.equal(checked.conflicts, 1);
+    const { checks } = checked.rules[0];
+    assert.ok(checks.filter(row => row.variant === 'b').every(row => row.status === 'unobserved'));
+    const rows = checks.filter(row => row.variant === 'a');
+    assert.deepEqual(rows.map(row => row.status), ['passed', 'conflict', 'inconclusive', 'inconclusive', 'not_triggered', 'failed']);
+    assert.equal(rows[1].reported, 'passed');
+    assert.equal(rows[1].samples[0].sampling, 'timestamp_end');
+    assert.equal(rows[1].samples[0].checks[0].actual, '3');
+    assert.equal(rows[1].samples[0].checks[0].expected.value, '4');
+    assert.equal(rows[2].samples[0].checks[0].status, 'unknown');
+    assert.match(rows[3].samples[0].error, /tb\.missing/);
+    await write('pipe.sv', HDL + '// edit');
+    const stale = await cli('review', 'check');
+    assert.equal(stale.exitCode, 1);
+    assert.equal(stale.output.data.conflicts, 0);
+    assert.ok(stale.output.data.rules[0].checks.filter(row => row.variant === 'a')
+        .every(row => row.status === 'unavailable' && !row.reported && !row.samples));
+});
+
+test('review pin 直接读取 Agent 仿真记录，限制输入边界，绑定原始日志、波形和用例文件', async t => {
+    const { root, write, cli, ok } = await workspace(t);
+    await write('pipe.sv', HDL);
+    await write('tb.sv', TB);
+    await write('note.md', '# 管线');
+    const note = await ok('note', 'add', '--note', 'nt_sim', '--body', 'note.md', '--file', 'pipe.sv',
+        '--offset', String(HDL.indexOf('always_ff')), '--end', String(HDL.indexOf('endmodule')));
+    const runPath = 'sim/run.json';
+    const records = ['compile.log', 'simulation.log', 'trace.vcd', 'cases.json'].map(file => ({
+        path: 'sim/' + file, sha256: sha(file),
+    }));
+    for (const ref of records) await write(ref.path, path.basename(ref.path));
+    const run = { schemaVersion: 1, kind: 'simulation-run', sourceBinding: 'checked-before-and-after',
+        runConfig: { engine: 'iverilog' }, entry: 'tb.sv', completed: true, sourceCurrent: true,
+        inputs: [{ path: path.join(root, 'pipe.sv'), sha256: sha(HDL) }, { path: 'tb.sv', sha256: sha(TB) }],
+        stages: [{ kind: 'compile', log: records[0] }, { kind: 'simulation', log: records[1] }],
+        waveforms: [records[2]], caseResults: records[3] };
+    const pin = ['review', 'pin', '--run', runPath, '--note', note.id];
+    for (const invalid of [{ sourceCurrent: false }, { inputs: [{ ...run.inputs[0], path: path.resolve(root, '../outside.sv') }] },
+        { waveforms: [{ ...records[2], path: '../outside.vcd' }] }]) {
+        await write(runPath, JSON.stringify({ ...run, ...invalid }));
+        assert.equal((await cli(...pin)).exitCode, 2);
+    }
+    await write(runPath, JSON.stringify(run));
+    const pinned = await ok(...pin);
+    assert.equal(pinned.testbench, 'tb.sv');
+    assert.deepEqual(pinned.artifacts, records.map(item => item.path));
+    assert.equal((await ok('review', 'check')).rules[0].checks[0].status, 'pending_review');
+    await write('sim/simulation.log', 'other run');
+    assert.equal((await cli('review', 'check')).output.data.rules[0].issues[0].path, 'sim/simulation.log');
+});
+
+test('review check 把无绑定采样的摘要通过与采样确认的通过分开', async t => {
+    const { write, ok } = await workspace(t);
+    const vcd = '$timescale 1 ns $end\n$scope module tb $end $var wire 4 ! hits [3:0] $end $upscope $end $enddefinitions $end\n#10 b0011 !\n';
+    await write('pipe.sv', HDL);
+    await write('trace.vcd', vcd);
+    const event = (id, expect) => ({
+        id, title: id, expected: 'count', flow: [{ label: 'hold', detail: 'compare' }], refs: [],
+        expectedValues: [{ id: 'n', label: 'count', encoding: 'unsigned', value: '3' }],
+        observations: [{ variant: 'a', status: 'passed', text: 'summary', refs: [{ file: 'wave', label: 'sample',
+            sample: { at: '10 ns', signals: ['tb.hits'], ...(expect ? { expect: [{ signal: 'tb.hits', id: 'n' }] } : {}) } }] }],
+    });
+    await write('svtools.review.json', JSON.stringify({ schemaVersion: 1, title: 'hold',
+        files: [{ id: 'rtl', path: 'pipe.sv', sha256: sha(HDL) }, { id: 'wave', path: 'trace.vcd', sha256: sha(vcd) }],
+        rules: [{ id: 'rule', title: 'hold', module: 'pipe', contract: 'hold', mechanism: 'register', stimulus: 'stall', checker: 'count',
+            variants: [{ id: 'a', label: 'A', inputs: ['rtl'] }],
+            events: [event('summary-only', false), event('sampled', true)] }],
+    }));
+    const checked = await ok('review', 'check');
+    assert.equal(checked.stale, 0);
+    assert.equal(checked.conflicts, 0);
+    assert.deepEqual(checked.rules[0].checks.map(row => [row.event, row.status, row.reported, row.samples.length]), [
+        ['summary-only', 'reported_pass', 'passed', 0], ['sampled', 'passed', 'passed', 1],
+    ]);
+    assert.equal(checked.rules[0].checks[1].samples[0].checks[0].status, 'match');
+});
+
+test('review 读取 Agent 记录时按真实工作区归一化 junction/链接下的绝对输入', async t => {
+    const { root, write } = await workspace(t);
+    const link = root + '-link';
+    try { await fs.symlink(root, link, process.platform === 'win32' ? 'junction' : 'dir'); }
+    catch (error) { t.skip('当前环境不支持目录链接：' + error.code); return; }
+    t.after(async () => { await fs.rm(link, { recursive: true, force: true }); });
+    await write('pipe.sv', HDL);
+    await write('sim/run.log', 'PASS\n');
+    const run = { schemaVersion: 1, kind: 'simulation-run', runId: 'junction-run', sourceCurrent: true,
+        sourceBinding: 'checked-before-and-after', runConfig: { engine: 'iverilog' },
+        inputs: [{ path: path.join(root, 'pipe.sv'), sha256: sha(HDL) }],
+        stages: [{ kind: 'simulation', log: { path: 'sim/run.log', sha256: sha('PASS\n') } }], waveforms: [] };
+    const runText = JSON.stringify(run, null, 2) + '\n';
+    await write('sim/run.json', runText);
+    const { readReviewRun } = require('../src/design/review-model');
+    const record = await readReviewRun(link, { path: 'sim/run.json', sha256: sha(runText) });
+    assert.deepEqual(record.inputs, [{ path: 'pipe.sv', sha256: sha(HDL) }]);
+    assert.equal(record.artifacts[0].path, 'sim/run.log');
+});
+
+test('真实 Icarus：simulate 清单可直接 review pin，改测试台后旧记录失效', { skip: !findIverilogBinDir('') }, async t => {
+    const { root, write, cli, ok } = await workspace(t);
+    for (const name of ['pipe.sv', 'tb.sv'])
+        await fs.copyFile(path.join(__dirname, '../example/backpressure-review', name), path.join(root, name));
+    await write('note.md', '# 背压保持\n\n输出槽在接收前保留数据。\n');
+    const source = await fs.readFile(path.join(root, 'pipe.sv'), 'utf8');
+    const note = await ok('note', 'add', '--note', 'nt_real', '--body', 'note.md', '--file', 'pipe.sv',
+        '--offset', String(source.indexOf('always @(posedge clk)')), '--end', String(source.indexOf('endmodule')));
+    const simulated = await cli('simulate', '--file', 'tb.sv', '--top', 'tb', '--source', 'pipe.sv');
+    assert.equal(simulated.exitCode, 0, JSON.stringify(simulated.output));
+    const manifestPath = simulated.output.data.runManifest.path;
+    assert.match(manifestPath, /^\.svtools\/agent\/runs\/simulate-[^/]+\/run\.json$/);
+    const manifest = JSON.parse(await fs.readFile(path.join(root, manifestPath), 'utf8'));
+    assert.equal(manifest.entry, 'tb.sv');
+    assert.ok(manifest.inputs.every(item => path.isAbsolute(item.path)), 'Agent 运行记录保存绝对输入路径');
+    assert.ok(manifest.waveforms.length > 0);
+    const pinned = await ok('review', 'pin', '--note', note.id, '--run', manifestPath);
+    assert.equal(pinned.testbench, 'tb.sv');
+    assert.equal(pinned.checkLine, null);
+    assert.equal(pinned.run, manifestPath);
+    assert.ok(pinned.artifacts.includes(manifest.waveforms[0].path));
+    const pending = await ok('review', 'check');
+    assert.equal(pending.stale, 0);
+    assert.equal(pending.rules[0].checks[0].status, 'pending_review');
+    await fs.appendFile(path.join(root, 'tb.sv'), '// changed after pin\n');
+    const stale = await cli('review', 'check');
+    assert.equal(stale.exitCode, 1);
+    assert.equal(stale.output.data.stale, 1);
+    assert.equal(stale.output.data.rules[0].checks[0].status, 'unavailable');
+    assert.ok(stale.output.data.rules[0].issues.some(issue => issue.path === 'tb.sv'));
+});
+
+test('review check 仅用候选输入恢复逐位总线，保留重复 ID 冲突与过期判定', async t => {
+    const { write, cli, ok } = await workspace(t);
+    const rtl = 'module tb; dut u(); endmodule\nmodule dut(input [1:0] d); endmodule';
+    await write('sim.sv', rtl);
+    await write('other.sv', 'module dut(input [0:1] d); endmodule');
+    const scope = id => '$scope module u $end $var wire 1 ' + id + ' d [1] $end $var wire 1 b d [0] $end $upscope $end';
+    for (const duplicate of ['c', 'a']) {
+        const vcd = ['$timescale 1ns $end', '$scope module tb $end', scope('a'), scope(duplicate),
+            '$upscope $end', '$enddefinitions $end', '#0 1a 0b' + (duplicate === 'c' ? ' 0c' : ''), '#5 1b'].join('\n');
+        await write('trace.vcd', vcd);
+        await write('svtools.review.json', JSON.stringify({ schemaVersion: 1, title: 'bus',
+            files: [{ id: 'rtl', path: 'sim.sv', sha256: sha(rtl) }, { id: 'wave', path: 'trace.vcd', sha256: sha(vcd) }],
+            rules: [{ id: 'bus', title: 'bus', module: 'dut', contract: 'sample', mechanism: 'wire', stimulus: 'd', checker: 'value',
+                variants: ['a', 'b'].map(id => ({ id, label: id, inputs: ['rtl'] })),
+                events: [{ id: 'read', title: 'read', expected: 'data', flow: [{ label: 'data', detail: 'compare' }], refs: [],
+                    expectedValues: [{ id: 'n', label: 'data', encoding: 'unsigned', value: '2' }],
+                    observations: [{ variant: 'a', status: 'passed', text: 'summary', refs: [{ file: 'wave', label: 'sample',
+                        sample: { at: '0 ns', signals: ['tb.u.d'], expect: [{ signal: 'tb.u.d', id: 'n' }] } }] }] }] }],
+        }));
+        const row = (await ok('review', 'check')).rules[0].checks[0];
+        assert.equal(row.status, duplicate === 'a' ? 'passed' : 'inconclusive');
+        if (duplicate === 'a') assert.equal(row.samples[0].checks[0].actual, '2');
+    }
+    await write('other.sv', 'module other; endmodule');
+    const result = await ok('wave', 'values', '--file', 'trace.vcd', '--at', '0 ns', '--signals', 'tb.u.d,tb.u.d[1]');
+    assert.equal(result.values['tb.u.d'].bits, '10');
+    assert.equal(result.values['tb.u.d[1]'].bits, '1');
+    await write('sim.sv', rtl.replace('[1:0]', '[0:1]'));
+    assert.equal((await cli('review', 'check')).exitCode, 1);
 });

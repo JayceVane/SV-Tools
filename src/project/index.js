@@ -2,7 +2,7 @@
 const fs = require('node:fs/promises');
 const path = require('node:path');
 const { projectHtml } = require('./view');
-const { projectProgress, openProgressLink } = require('./progress');
+const { projectProgress, projectModuleImpact, openProgressLink } = require('./progress');
 const { projectTree } = require('./tree-model');
 const { createProjectFlowController } = require('./flow-controller');
 const { topCandidates } = require('../circuit/source-request');
@@ -16,7 +16,8 @@ const IP_ACTION = { id: 'ipManager', label: 'IP 管理…', command: 'svtools.vi
 const BD_ACTION = { id: 'blockDesign', label: 'Block Design', command: 'svtools.vivado.assets.bd', icon: 'blockDesign' };
 const CATALOG_ACTION = { id: 'ipCatalog', label: 'IP Catalog', command: 'svtools.vivado.assets.catalog', icon: 'catalog' };
 const SUMMARY_ACTION = { id: 'projectSummary', label: '工程概览', command: 'svtools.vivado.summary', icon: 'report', group: 'overview' };
-const ASSET_ACTIONS = [IP_ACTION, BD_ACTION, CATALOG_ACTION, SUMMARY_ACTION];
+const HARDWARE_ACTION = { id: 'hardware', label: 'FPGA 下载与 ILA/VIO 调试', command: 'svtools.vivado.hardware', icon: 'hardware', group: 'overview' };
+const ASSET_ACTIONS = [IP_ACTION, BD_ACTION, CATALOG_ACTION, SUMMARY_ACTION, HARDWARE_ACTION];
 const REMOVE_VIVADO_FILE = { id: 'removeFile', label: '移出工程' };
 const RUN_ACTIONS = [
     { id: 'synthesize', label: '综合', icon: 'synthesize', group: 'build' },
@@ -24,9 +25,9 @@ const RUN_ACTIONS = [
     { id: 'bitstream', label: '生成 Bitstream', icon: 'bitstream', group: 'build' },
     { id: 'stop', label: '停止任务', icon: 'stop', group: 'build' }
 ];
-const TOOL_ACTIONS = [SUMMARY_ACTION, ...RUN_ACTIONS, ...[BD_ACTION, CATALOG_ACTION].map(action => ({ ...action, group: 'assets' }))];
+const TOOL_ACTIONS = [SUMMARY_ACTION, HARDWARE_ACTION, ...RUN_ACTIONS, ...[BD_ACTION, CATALOG_ACTION].map(action => ({ ...action, group: 'assets' }))];
 const ENGLISH_TOOL_LABELS = {
-    projectSummary: 'Project Overview', synthesize: 'Synthesize', implement: 'Implement', bitstream: 'Bitstream',
+projectSummary: 'Project Overview', hardware: 'Program FPGA and Debug ILA/VIO', synthesize: 'Synthesize', implement: 'Implement', bitstream: 'Bitstream',
     stop: 'Stop'
 };
 /**
@@ -39,9 +40,13 @@ function activateProjectView(context, { vscode, projects, vivado, designReview }
     const english = !/^zh\b/i.test(vscode.env?.language || 'zh-CN');
     const tools = english ? TOOL_ACTIONS.map(action => ({ ...action, label: ENGLISH_TOOL_LABELS[action.id] || action.label })) : TOOL_ACTIONS;
     let view, project, nodes = [], revision = 0, refreshGeneration = 0, disposed = false, message, busy = false, timer, selectionTimer;
-    let progress=null, progressLinks=new Map(), progressTimer;
+    let progress=null, progressLinks=new Map(), progressImpacts=new Map(), progressGeneration=0, progressTimer;
     const nodeIndex = new Map(), projections = new Map(), expandedState = context.workspaceState.get('svtools.project.views', {});
     const traceTrigger = () => vscode.workspace.getConfiguration('svtools.project', vscode.window.activeTextEditor?.document.uri).get('traceTrigger', 'selection');
+    const selectedPlanFile = () => {
+        const configured=vscode.workspace.getConfiguration('svtools.design',project?.path?vscode.Uri.file(project.path):undefined).get('planFile','svtools.design.json');
+        return typeof configured==='string'&&configured.endsWith('.json')?configured:'svtools.design.json';
+    };
     const report = error => {
         if (error.code === 'TOOL_CANCELLED') {
             return;
@@ -100,7 +105,8 @@ function activateProjectView(context, { vscode, projects, vivado, designReview }
             projectLabel.location = path.relative(project.root, path.dirname(project.path));
             projectLabel.path = project.path;
         }
-        void view.webview.postMessage({ type: 'snapshot', revision, project: projectLabel, nodes, projection, progress,
+        const progressPayload = progress ? { ...progress, impacts: [...progressImpacts.values()] } : progress;
+        void view.webview.postMessage({ type: 'snapshot', revision, project: projectLabel, nodes, projection, progress: progressPayload,
             tracing: !!currentFlow, traceId: currentFlow?.traceId, traceRoot: currentFlow ? `${currentFlow.contextKind === 'simulation' ? '仿真' : '设计'}追踪根：${currentFlow.top}${currentFlow.rootFallback ? '（所选模块）' : ''}` : '', pinned: currentFlow?.pinned, busy, message,
             actions: actionList().filter(action => !action.group), toolActions: project?.kind === 'vivado' ? tools : [], issues: currentFlow?.issues ||
                 (projection === 'instances' ? ['源码引用预览；执行信号追踪后显示静态RTL连接中可确定的实例层级'] : []) });
@@ -128,13 +134,13 @@ function activateProjectView(context, { vscode, projects, vivado, designReview }
         project = current;
         const projection = projections.get(project?.id) || expandedState[project?.id]?.projection || 'files';
         if(projection==='progress') {
-            const configured=vscode.workspace.getConfiguration('svtools.design',project?.path?vscode.Uri.file(project.path):undefined).get('planFile','svtools.design.json');
-            const selectedPlan=typeof configured==='string'&&configured.endsWith('.json')?configured:'svtools.design.json';
+            const selectedPlan=selectedPlanFile();
+            progressGeneration++;progressImpacts=new Map();
             const loaded=await projectProgress(project,selectedPlan);
             if(disposed||version!==refreshGeneration)return;
             progress=loaded.snapshot;progressLinks=loaded.links;nodes=[];nodeIndex.clear();revision++;send();return;
         }
-        progress=null;progressLinks.clear();
+        progress=null;progressLinks.clear();progressImpacts=new Map();progressGeneration++;
         const topFiles = project?.kind === 'vivado' ? vivado.projectTree?.getTopFiles?.(project.path) : undefined;
         let next = projectTree(project, { projection, flow: flow.get(), topFiles });
         if (project && projection === 'instances' && !flow.get()) {
@@ -334,6 +340,40 @@ function activateProjectView(context, { vscode, projects, vivado, designReview }
         }
         else if (data.action === 'designReview' && project?.root && progress) {
             designReview?.open(project.root);
+        }
+        else if (data.action === 'progressImpact' && project?.root && progress?.available) {
+            const module=progress.modules.find(item=>item.id===data.moduleId);
+            if(!module)return;
+            const baseline=typeof data.baseline==='string'&&data.baseline?data.baseline:null;
+            if(baseline&&!/^[A-Za-z0-9_.-]{1,64}$/.test(baseline))return;
+            const requirement=typeof data.requirement==='string'&&data.requirement?data.requirement:null;
+            if(requirement&&!/^[-A-Za-z0-9_.:]{1,128}$/.test(requirement))return;
+            const key=JSON.stringify([module.id,baseline,requirement]);
+            if(progressImpacts.has(key))return;
+            const generation=progressGeneration,target=project,planFile=selectedPlanFile();
+            const computed=await projectModuleImpact(target,planFile,module.id,{baseline,requirement});
+            if(disposed||generation!==progressGeneration||project?.id!==target.id||!progress?.available)return;
+            progressImpacts.set(key,computed);
+            send();
+        }
+        else if (data.action === 'copyImpactCommand' && project?.root && progress?.available) {
+            const module=progress.modules.find(item=>item.id===data.moduleId);
+            if(!module)return;
+            const baseline=typeof data.baseline==='string'&&data.baseline?data.baseline:null;
+            if(baseline&&(!/^[A-Za-z0-9_.-]{1,64}$/.test(baseline)||!module.baselines?.some(item=>item.name===baseline)))return;
+            const requirement=typeof data.requirement==='string'&&data.requirement?data.requirement:null;
+            if(requirement&&!/^[-A-Za-z0-9_.:]{1,128}$/.test(requirement))return;
+            const quote=value=>"'"+String(value).replaceAll("'","''")+"'";
+            const planFile=selectedPlanFile();
+            const parts=['svtools-agent design impact','--workspace',quote(project.root),'--top',quote(progress.top),'--module',quote(module.id)];
+            if(planFile!=='svtools.design.json')parts.push('--plan',quote(planFile));
+            const selectedBaseline=baseline||module.baselines?.[0]?.name||null;
+            if(selectedBaseline)parts.push('--baseline',quote(selectedBaseline));
+            if(requirement)parts.push('--requirement',quote(requirement));
+            const text=parts.join(' ');
+            if(text.length>4096)return;
+            if(vscode.env?.clipboard?.writeText)await vscode.env.clipboard.writeText(text);
+            message='已复制 Agent 影响分析命令';send();
         }
         else if (data.action === 'refresh') {
             if((projections.get(project?.id)||expandedState[project?.id]?.projection)==='progress'){await refresh();return;}

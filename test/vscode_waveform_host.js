@@ -8,12 +8,17 @@ async function until(predicate,label){const end=Date.now()+20000;while(!predicat
 async function run(){
     const root=vscode.workspace.workspaceFolders[0].uri.fsPath,extension=vscode.extensions.getExtension('JayceVane.svtools');
     const api=await extension.activate();assert.ok(api.waveViewer);
+    // 真实工作区往往同时存在旧 Vivado 工程；工程优先的文件集不应遮蔽工作区里的当前 testbench。
+    await fs.mkdir(path.join(root,'prj'),{recursive:true});
+    await fs.writeFile(path.join(root,'decoy.sv'),'module decoy(input d, output q); endmodule');
+    await fs.writeFile(path.join(root,'prj','stale.xpr'),'<?xml version="1.0" encoding="UTF-8"?><Project Version="7"><FileSets><FileSet Name="sources_1" Type="DesignSrcs"><File Path="$PPRDIR/../decoy.sv"/></FileSet></FileSets></Project>');
     await fs.writeFile(path.join(root,'wave.sv'),'module host_wave(input [7:4] ctrl, output reg flag); endmodule');
     const file=path.join(root,'wave.vcd');await fs.writeFile(file,'$timescale 1ns $end\n$scope module host_wave $end\n$var wire 4 ! ctrl [7:4] $end\n$var reg 1 # flag $end\n$upscope $end\n$enddefinitions $end\n#0\nb1010 !\n0#\n#40\nb1110 !\n1#\n#80\n');
     const binding=await api.waveViewer.openWaveform(file),checks=[];
     try{
         const metadata=await binding.loaded;assert.equal(metadata.vars.length,2);assert.equal(metadata.vars[0].role,'input');assert.equal(metadata.vars[1].role,'output');
-        checks.push('真实扩展加载VCD Worker并使用共享RTL上下文匹配输入输出');
+        assert.match(metadata.sourceRoleNote,/RTL方向匹配 2\/2/,'旧Vivado工程不含当前testbench时仍应并入工作区RTL');
+        checks.push('真实扩展加载VCD Worker；旧Vivado工程文件集不遮蔽工作区RTL，方向匹配2/2');
         const ready=await Promise.race([binding.initialized,new Promise((_,reject)=>setTimeout(()=>reject(Error('Webview脚本未握手')),20000))]);
         assert.equal(ready.signals,2);assert.equal(ready.rows,2);
         await until(()=>binding.getStatus().activity.window>0&&binding.getStatus().activity.values>0,'真实Canvas窗口与游标查询');

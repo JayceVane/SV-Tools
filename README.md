@@ -17,7 +17,7 @@
 
 | 工作环节 | 能做什么 | 使用指南 |
 |---|---|---|
-| 编写 RTL | 声明、例化、赋值、task 参数对齐；语义补全、跳转和代码生成 | [格式化](https://github.com/JayceVane/SV-Tools/wiki/Formatting)、[补全](https://github.com/JayceVane/SV-Tools/wiki/Completion) |
+| 编写 RTL | 声明、例化、调用与 task 参数对齐；语义补全、参数提示、跳转和代码生成 | [格式化](https://github.com/JayceVane/SV-Tools/wiki/Formatting)、[补全](https://github.com/JayceVane/SV-Tools/wiki/Completion) |
 | 管理工程 | 单侧边栏切换 Vivado / SV Tools 工程，按文件或实例层级查看信号走向 | [工程与信号追踪](https://github.com/JayceVane/SV-Tools/wiki/Signal-Tracing) |
 | 运行仿真 | Icarus / Vivado xsim 工具链，检查诊断、停止任务并打开 VCD | [仿真](https://github.com/JayceVane/SV-Tools/wiki/Simulation) |
 | 分析波形 | 后台加载大 VCD、A/B 读值、逐位展开、浮点、二维 mem 和布局保存 | [波形与存储器](https://github.com/JayceVane/SV-Tools/wiki/Waveforms) |
@@ -58,7 +58,7 @@
 - 语法高亮（TextMate，含例化端口着色）
 - 大纲 / 面包屑（tree-sitter：module、port、parameter、instance 等）
 - Go to Definition（Ctrl+Click 例化跳转，跨文件）
-- Hover 悬浮（模块端口/参数摘要、信号声明详情）
+- Hover 悬浮（接口/模块的类型名与实例名：参数默认值、端口、modport、任务、例化配置、文档摘要与设计笔记摘要；接口/模块定义跳转）
 - 上下文补全与增量工程索引，支持 Verilog/SystemVerilog 版本、UVM 1.2/1800.2、类成员及端口/参数；[覆盖范围与限制](docs/COMPLETION.md)
 
 **生产力工具**（源自 Verilog-Gadget）
@@ -77,6 +77,7 @@
 
 **Vivado 集成**（可选）
 
+- [FPGA 下载与 ILA/VIO 调试](docs/wiki/Vivado.md#fpga-下载与-ilavio-调试)（JTAG、触发采集、内置波形查看器与 CSV、VIO 读写与脉冲）和 [Agent CLI 示例](skills/svtools-vivado/references/hardware.md)
 - 运行 TCL 脚本（工作区选择 / 右键当前文件）
 - ▶ 仿真（Icarus / Vivado xsim 引擎选择）与统一工程侧边栏
 - 工程创建向导（源文件分类、器件选型逐级筛选、顶层识别）+ 工程结构模板
@@ -195,6 +196,16 @@ end
 运行「SV Tools: 文档历史」，也可在笔记或 RTL 标题行用右键菜单打开。面板支持按模块筛选和按笔记标题、源码路径、ID 搜索。选中版本后，可与当前稿或任意另一版打开 VS Code Diff。
 
 在 VS Code 里新建或保存笔记会记录内容版本。让 Agent 从编辑器外批量改写前，可先在面板点「保存检查点」为当前内容命名。恢复旧版前会保存当前稿，再把旧内容载入编辑器供核对。历史保存在工程的 `.svtools/agent/note-history/`。
+
+### 悬停查看接口与模块说明
+
+悬停 `interface` / `module` 的类型名或实例名，会显示使用卡片：文档摘要、参数默认值、端口、modport 方向、任务/函数签名、例化配置和定义链接。例化中的 `#(...)` 参数会按当前例化显示；在类型名或实例名上 `Ctrl+Click` 可直接跳到定义。
+
+短说明可以写在声明上方的 `/** ... */` 文档注释中；没有文档块时读取文件头 `Description` / `Notes` 字段。
+
+把设计笔记绑定到接口或模块声明：在声明正上方写 `//: 标题 [note:笔记ID]` 标记，或用 `//< 标题 [note:笔记ID]` … `//>` 区域包住声明。悬停类型名或实例名时，卡片会显示笔记标题、首段摘要和「打开完整说明」链接；完整笔记不会展开在悬停卡片里，点击链接会在编辑器旁打开全文。笔记仍可通过上一节的方式创建、修改和查看历史。
+
+写模块说明时，建议先用一段话说明用途和使用限制，再给出最小接线、一次跨模块协作和对应的核验方法。参见[模块文档写作建议](skills/svtools-design/references/module-doc.md)和[双槽缓冲器与两级串联示例](example/rtl-baseline/README.md)。
 
 ### CLI
 

@@ -40,15 +40,22 @@ impl Engine {
             session.buffer.block.clear();
             self.block_state = BlockState::None;
         } else if matches!(self.block_state, BlockState::Decl)
-            && [
-                "always",
-                "always_ff",
-                "always_comb",
-                "always_latch",
-                "constraint",
-                "assign",
-            ]
-            .contains(&w)
+            && (matches!(
+                w,
+                "always"
+                    | "always_ff"
+                    | "always_comb"
+                    | "always_latch"
+                    | "constraint"
+                    | "assign"
+                    | "initial"
+                    | "final"
+            ) || matches!(
+                ContextKind::from_keyword(w),
+                Some(kind)
+                    if !matches!(kind, ContextKind::Parenthesis | ContextKind::Brace)
+                        && !kind.is_directive()
+            ))
         {
             if self.options.reindent_only() {
                 session.buffer.output.push_str(&session.buffer.block);
@@ -354,6 +361,36 @@ impl Engine {
             session.buffer.block.clear();
             self.block_state = BlockState::None;
             session.buffer.should_flush = false;
+        }
+    }
+}
+
+#[cfg(test)]
+mod layout_boundary_tests {
+    use crate::{config::FormatOptions, format_with_protect_passthrough};
+
+    #[test]
+    fn declaration_group_flushes_before_structural_keywords() {
+        for suffix in [
+            "task automatic init();\nendtask\n",
+            "function int value();\nreturn 0;\nendfunction\n",
+            "generate\nendgenerate\n",
+            "property ready_p;\n1;\nendproperty\n",
+        ] {
+            let source = format!(
+                "module demo;\nreg [3:0] id;\nreg wakeup;\n{}endmodule\n",
+                suffix
+            );
+            let output = format_with_protect_passthrough(&source, &FormatOptions::default());
+            assert!(
+                output.contains("reg [3:0] id    ;\n    reg       wakeup;"),
+                "{suffix}: {output}"
+            );
+            assert_eq!(
+                format_with_protect_passthrough(&output, &FormatOptions::default()),
+                output,
+                "{suffix}"
+            );
         }
     }
 }

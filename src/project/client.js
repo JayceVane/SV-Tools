@@ -4,7 +4,8 @@
     const vscode = acquireVsCodeApi(), saved = vscode.getState() || {}, tree = document.getElementById('tree'), menu = document.getElementById('menu');
     const english = document.documentElement?.lang === 'en';
     const fileIcons = { v: 'verilog', vh: 'verilog', sv: 'systemverilog', svh: 'systemverilog', xdc: 'constraint', tcl: 'tcl' };
-    let snapshot = { nodes: [], revision: 0 }, state = saved, focusId, menuAnchor;
+    let snapshot = { nodes: [], revision: 0 }, state = saved, focusId, menuAnchor, lastSnapshotRevision = -1;
+    const pendingImpacts = new Set();
     const send = (action, extra = {}) => vscode.postMessage({ action, revision: snapshot.revision, ...extra });
     const currentState = () => state[snapshot.project?.id] || (state[snapshot.project?.id] = { expanded: (snapshot.nodes || []).filter(node => !node.collapsedByDefault).map(node => node.id), projection: 'files' });
     const remember = () => vscode.setState(state);
@@ -46,6 +47,45 @@
     function renderProgress() {
         const progress=snapshot.progress,local=currentState();
         local.progressExpanded||=[];
+        local.progressBaseline||={};
+        local.progressRequirement||={};
+        const impactKey=(moduleId,baseline,requirement)=>JSON.stringify([moduleId,baseline||null,requirement||null]);
+        const unknownLabels={baseline_missing:'无基线快照，不能判定无变化',plan_missing:'缺少架构计划',case_mapping_missing:'缺少用例映射',module_unresolved:'模块未解析',requirement_unresolved:'需求未解析',unmapped_source:'变更文件未映射到模块',verification_plan_missing:'缺少验证计划',baseline_plan_mismatch:'基线计划与当前计划不一致',requirement_not_affected:'所选需求不影响当前模块'};
+        const unknownText=value=>unknownLabels[value]||value||'未知';
+        function drawImpact(container,module,baseline,requirement){
+            const key=impactKey(module.id,baseline,requirement);
+            const impact=(progress.impacts||[]).find(item=>item.moduleId===module.id&&(item.request?.baseline||null)===(baseline||null)&&(item.request?.requirement||null)===(requirement||null));
+            const reqRow=document.createElement('div');reqRow.className='progress-requirements';
+            const reqLabel=document.createElement('span');reqLabel.textContent='受影响需求筛选：';reqRow.append(reqLabel);
+            for(const req of module.requirements||[]){
+                const chip=document.createElement('button');chip.type='button';chip.className='progress-chip';chip.textContent=req;chip.setAttribute('aria-pressed',String(requirement===req));
+                chip.addEventListener('click',()=>{if(requirement===req)delete local.progressRequirement[module.id];else local.progressRequirement[module.id]=req;remember();render();});
+                reqRow.append(chip);
+            }
+            const copy=document.createElement('button');copy.type='button';copy.className='progress-link';copy.textContent='复制 Agent 命令';
+            copy.addEventListener('click',()=>send('copyImpactCommand',{moduleId:module.id,baseline,requirement}));
+            reqRow.append(copy);container.append(reqRow);
+            if(!impact){
+                if(!pendingImpacts.has(key)){pendingImpacts.add(key);send('progressImpact',{moduleId:module.id,baseline,requirement});}
+                const loading=document.createElement('div');loading.textContent='正在分析变更影响…';container.append(loading);return;
+            }
+            pendingImpacts.delete(key);
+            if(!impact.available){
+                const message=document.createElement('div');message.className='progress-warning';message.textContent='影响分析不可用：'+impact.message;container.append(message);return;
+            }
+            const data=impact.data||{};
+            const add=(value,className)=>{const row=document.createElement('div');if(className)row.className=className;row.textContent=value;container.append(row);};
+            add(data.baseline?'基线：'+data.baseline.name+' · 候选 '+String(data.baseline.candidateId||'').slice(0,28):'基线：无（无基线快照，不能判定无变化）');
+            add(data.baseline?'变更文件：'+((data.changedFiles||[]).length?data.changedFiles.join(', '):'未检测到'):'变更文件：无基线，未判定');
+            add('受影响实例：'+((data.instances||[]).length?data.instances.join(', '):'—'));
+            add('受影响需求：'+((data.requirements||[]).length?data.requirements.join(', '):'—'));
+            if((data.requiredRuns||[]).length){
+                add('必跑运行：'+data.requiredRuns.length+' 轮');
+                for(const run of data.requiredRuns)add([run.module,run.configuration,'seed '+run.seed,(run.cases||[]).join(', ')].filter(Boolean).join(' · '),'progress-impact-run');
+            }else add('必跑运行：—');
+            if((data.reasons||[]).length)add('关联原因：'+data.reasons.map(item=>item.path+' → '+item.module+' ('+item.source+')').join('；'));
+            if((data.unknowns||[]).length)add('未知项：'+data.unknowns.map(item=>[unknownText(item.reason),item.path,item.module,item.requirement].filter(Boolean).join(' ')).join('；'),'progress-warning');
+        }
         if (snapshot.project) {
             const review = document.createElement('button');
             review.type = 'button';
@@ -67,20 +107,61 @@
         if(progress.acceptance){const scope=document.createElement('div');scope.className='progress-note';const levels={module:'模块',subsystem:'子系统',system:'工程'};scope.textContent='验收范围：'+levels[progress.acceptance.level]+' · '+(progress.acceptance.ready?'当前证据已核验':'仍有任务待完成');tree.append(scope);}
         const stages={planned:'待开始',designing:'设计中','design-submitted':'设计已提交',verifying:'验证中','verification-submitted':'待核验','verification-failed':'验证失败',returned:'已退回',accepted:'已核验'};
         const verification={not_run:'尚未验证',submitted:'证据待核验',failed:'验证失败',stale:'证据待复验',accepted:'证据核验通过'};
+        const reasons = { contract: '接口或需求已变更', design_input: '设计输入已变更或缺失',
+            design_report: '设计说明已变更或缺失', note_export: '笔记定版需重新核对',
+            dependency: '依赖模块的设计需更新', dependency_review: '依赖模块需重新核验',
+            validation_version: '核验规则已更新', verification_input: '验证输入已变更或缺失',
+            artifact: '验证产物已变更或缺失', preparation: '验证准备需更新' };
         for(const module of progress.modules){
             const card=document.createElement('details');card.className='progress-module';card.open=local.progressExpanded.includes(module.id);
-            card.addEventListener('toggle',()=>{local.progressExpanded=card.open?[...new Set([...local.progressExpanded,module.id])]:local.progressExpanded.filter(id=>id!==module.id);remember();});
-            const heading=document.createElement('summary');heading.textContent=module.name+' · '+(stages[module.stage]||module.stage);
-            if(module.verification==='stale'||module.candidateId&&!module.designCurrent)heading.textContent+=' · 待复验';
-            heading.className=module.verification==='failed'?'progress-failed':module.verification==='stale'?'progress-stale':module.verification==='accepted'?'progress-accepted':'';
+            card.addEventListener('toggle',()=>{local.progressExpanded=card.open?[...new Set([...local.progressExpanded,module.id])]:local.progressExpanded.filter(id=>id!==module.id);remember();if(card.open)render();});
+            const stale = module.verification === 'stale' || module.candidateId && !module.designCurrent;
+            const staleLabel = module.verification === 'not_run' ? '待验证'
+                : module.stage === 'verification-failed' ? '验证失败 · 待复验' : '待复验';
+            const heading = document.createElement('summary');
+            heading.textContent = module.name + ' · ' + (stale ? staleLabel : stages[module.stage] || module.stage);
+            heading.className=stale?'progress-stale':module.verification==='failed'?'progress-failed':module.verification==='accepted'?'progress-accepted':'';
+            if (stale && module.staleReason) {
+                const { kind, path, module: dependency } = module.staleReason;
+                const reason = document.createElement('span');
+                reason.className = 'progress-reason';
+                reason.textContent = [reasons[kind] || '需核对输入与证据', path || dependency].filter(Boolean).join(' · ');
+                heading.append(reason);
+            }
             card.append(heading);
             const content=document.createElement('div');content.className='progress-detail';
             const fields=[['职责',module.responsibility],['模块 ID',module.id],['设计',module.designCurrent?'候选输入当前':module.candidateId?'候选已过期':'尚未提交'],['验证',verification[module.verification]||module.verification],
                 ['负责人',module.owner?module.owner.actor+' / '+module.owner.role:'未领取'],['设计 / 验证',String(module.designActor||'—')+' / '+String(module.verificationActor||'—')],
                 ['需求',module.requirements.join(', ')],['依赖',module.blockedBy.length?'等待 '+module.blockedBy.join(', '):'开工条件满足'],['说明',module.reason||'—']];
             if(module.verificationPlan)fields.push(['验证准备',({not_run:'尚未提交',claimed:'准备中',submitted:'准备输入当前',stale:'准备输入已过期'})[module.preparation]||'尚未提交'],['准备负责人',module.preparationOwner||module.preparationActor||'—']);
-            for(const [label,value] of fields){const row=document.createElement('div');row.textContent=label+'：'+value;content.append(row);}
+            const details = document.createElement('details'), summary = document.createElement('summary');
+            summary.textContent = '任务与交接详情';
+            details.append(summary);
+            for(const [label,value] of fields){
+                const row=document.createElement('div');row.textContent=label+'：'+value;
+                (label === '职责' || label === '说明' && !stale && module.reason ? content : details).append(row);
+            }
+            if(card.open){
+                if(module.baselines?.length){
+                    const row=document.createElement('div');row.className='progress-baseline';
+                    if(module.baselines.length===1)row.textContent='基线快照：'+module.baselines[0].name;
+                    else{
+                        const label=document.createElement('label');label.textContent='基线快照：';
+                        const select=document.createElement('select');
+                        const auto=document.createElement('option');auto.value='';auto.textContent='最新（'+module.baselines[0].name+'）';select.append(auto);
+                        for(const item of module.baselines){const option=document.createElement('option');option.value=item.name;option.textContent=item.name+(item.createdAt?' · '+String(item.createdAt).slice(0,19).replace('T',' '):'');select.append(option);}
+                        select.value=local.progressBaseline[module.id]||'';
+                        select.addEventListener('change',()=>{if(select.value)local.progressBaseline[module.id]=select.value;else delete local.progressBaseline[module.id];remember();render();});
+                        label.append(select);row.append(label);
+                    }
+                    content.append(row);
+                }
+                const impactHolder=document.createElement('div');impactHolder.className='progress-impact';
+                drawImpact(impactHolder,module,local.progressBaseline[module.id]||null,local.progressRequirement[module.id]||null);
+                content.append(impactHolder);
+            }
             for(const reference of module.references||[]){const button=document.createElement('button');button.className='progress-link';button.textContent=reference.label;button.addEventListener('click',()=>send('openProgress',{linkId:reference.id}));content.append(button);}
+            content.append(details);
             card.append(content);tree.append(card);
         }
         const boundary=document.createElement('div');boundary.className='progress-note';boundary.textContent='只读 · 当前工作区候选 · 核验检查本地产物及输入身份；功能结论见独立验证报告。';tree.append(boundary);
@@ -333,6 +414,7 @@
             return;
         }
         snapshot = event.data;
+        if (snapshot.revision !== lastSnapshotRevision) {lastSnapshotRevision = snapshot.revision;pendingImpacts.clear();}
         render();
     });
     send('ready', { state });

@@ -6,6 +6,7 @@ const validation = require('./workflow-verification');
 const checks = require('./workflow-checks');
 const { fail } = require('../agent/protocol');
 const VERSION = 2;
+const METHODS = ['simulation', 'synthesis', 'measurement', 'review', 'source-audit'];
 function sameInputs(left, right) { return JSON.stringify((left || []).map(item => [item.path, item.sha256]).sort()) === JSON.stringify((right || []).map(item => [item.path, item.sha256]).sort()); }
 /** 校验声明、配置和本地产物的一致性；不认证执行身份或参考模型正确性。 */
 async function inspect(root, plan, module, candidate, evidencePath) {
@@ -24,6 +25,25 @@ async function inspect(root, plan, module, candidate, evidencePath) {
         if (!ref || typeof ref.path !== 'string' || !/^[a-f0-9]{64}$/.test(ref.sha256 || '')) fail('EVIDENCE_INVALID', '产物必须含相对路径和 SHA-256');
         relative(ref.path, '证据产物'); const current = await files.fingerprint(root, ref.path, files.MAX_ARTIFACT);
         if (current.sha256 !== ref.sha256) fail('EVIDENCE_STALE', '产物内容已变化', { file: ref.path }); artifacts.push(current); return current;
+    }
+    const supplementary = data.supplemental === undefined ? [] : list(data.supplemental, 'supplemental', 256);
+    const supplementalCoverage = new Set();
+    for (const entry of supplementary) {
+        if (!entry || typeof entry !== 'object' || Array.isArray(entry)) fail('EVIDENCE_INVALID', '补充证据必须为对象');
+        const requirement = entry.requirement ?? entry.for;
+        if (typeof requirement !== 'string' || !module.requirements.includes(requirement)) fail('EVIDENCE_INVALID', '补充证据需要关联当前模块需求');
+        const expectedMethod = module.requirementMethods?.[requirement] || 'simulation';
+        const method = entry.method ?? entry.evidenceType ?? entry.kind ?? expectedMethod;
+        if (!METHODS.includes(method)) fail('EVIDENCE_INVALID', '补充证据方法无效：' + String(method));
+        if (entry.scope !== undefined && (typeof entry.scope !== 'string' || !entry.scope.trim())) fail('EVIDENCE_INVALID', '补充证据范围必须为非空文本');
+        await artifact({ path: entry.path, sha256: entry.sha256 });
+        if (method !== expectedMethod) issues.push({ check: method, message: '补充证据方法与需求方法不一致：' + requirement });
+        else supplementalCoverage.add(requirement + '|' + method);
+    }
+    for (const requirement of module.requirements) {
+        const method = module.requirementMethods?.[requirement] || 'simulation';
+        if (method !== 'simulation' && !supplementalCoverage.has(requirement + '|' + method))
+            issues.push({ check: method, message: '需求缺少补充证据：' + requirement });
     }
     async function runReceipt(row, report) {
         if (report.schemaVersion !== 1 || report.kind !== row.id || report.candidateId !== candidate.id || !sameInputs(report.inputs, allInputs)) fail('EVIDENCE_INVALID', '运行报告类型、候选或输入身份不一致');
@@ -77,6 +97,6 @@ async function inspect(root, plan, module, candidate, evidencePath) {
     for (const scan of deltaWaves) if (!simulations.some(run => belongs(scan,run))) issues.push({ check: 'delta-cycle', message: 'ΔCycle 波形不属于已登记的仿真运行' });
     if (!await files.unchanged(root, allInputs)) fail('EVIDENCE_STALE', '核验期间输入变化');
     for (const item of artifacts) if (!await files.artifactCurrent(root, item)) fail('EVIDENCE_STALE', '核验期间产物变化');
-    return { validationVersion: VERSION, valid: !issues.length, issues, inputs: allInputs, artifacts, evidenceRef, scope: 'local-artifact-validation', functionalProof: false, recordingCompleteness: 'unknown', checkCount: seen.size };
+    return { validationVersion: VERSION, valid: !issues.length, issues, inputs: allInputs, artifacts, evidenceRef, scope: 'local-artifact-validation', functionalProof: false, recordingCompleteness: 'unknown', checkCount: seen.size, supplementalCount: supplementary.length };
 }
 module.exports = { inspect, sameInputs, VERSION };

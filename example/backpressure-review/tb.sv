@@ -17,6 +17,8 @@ module tb;
             // including the edge on which the consumer accepts the word.
             if (previous_stall) begin
                 hold_checks = hold_checks + 1;
+                $display("HOLD sample_ps=%0t valid=%b ready=%b data=%h expected=%h",
+                         $time, out_valid, out_ready, out_data, previous_data);
                 if (out_valid !== 1'b1 || out_data !== previous_data)
                     $fatal(1, "held data or valid changed");
             end

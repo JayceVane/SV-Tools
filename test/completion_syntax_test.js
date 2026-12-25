@@ -2,7 +2,7 @@
 
 const assert = require('node:assert/strict');
 const { test } = require('node:test');
-const { tokenize, matchDelimiters, parseDocument, contextAt } = require('../src/editor/completion/syntax');
+const { tokenize, matchDelimiters, parseDocument, contextAt, callAt } = require('../src/editor/completion/syntax');
 
 function cursor(source) {
     const offset = source.indexOf('¦');
@@ -373,4 +373,33 @@ test('同一大型作用域保留全部声明，重复端口声明不会重复�
     assert.equal(scope.symbols.length, count + 1);
     assert.equal(scope.symbols.filter(symbol => symbol.name === 'clk').length, 1);
     assert.equal(scope.symbols[scope.symbols.length - 1].name, 'word_9999');
+});
+
+test('callAt 识别调用目标链、顶层实参序号与命名实参', () => {
+    const at = source => {
+        const offset = source.indexOf('§');
+        assert.ok(offset >= 0);
+        return callAt(parseDocument(source.replace('§', '')), offset);
+    };
+    const named = at('interface axis_if; task automatic m_burst(input logic [31:0] tdata, input logic tlast, input logic [3:0] tid); endtask endinterface module tb; axis_if s(); initial s.m_burst(.tdata(f(1, 2)), .tid(§)); endmodule');
+    assert.equal(named.callee, 's.m_burst');
+    assert.equal(named.namedArgument, 'tid');
+    const positional = at('module tb; initial foo(a, bar(1, 2), §c); endmodule');
+    assert.equal(positional.callee, 'foo');
+    assert.equal(positional.activeParameter, 2);
+    assert.equal(positional.namedArgument, null);
+    assert.equal(at('module tb; initial foo(bar(1, §2)); endmodule').callee, 'bar');
+    assert.equal(at('module tb; initial if (a§) begin end endmodule'), null);
+});
+
+test('contextAt 在调用顶层命名实参位置识别 argument，成员访问仍为 member', () => {
+    const named = cursor('module tb; initial begin s.m_burst(.tdata(d), .t¦); end endmodule');
+    assert.equal(named.context.kind, 'argument');
+    assert.equal(named.context.call.callee, 's.m_burst');
+    assert.deepEqual(named.context.usedNames, ['tdata', 't']);
+    assert.equal(named.model.text.slice(named.context.start, named.context.end), 't');
+    const member = cursor('module tb; initial begin s.m_burst(obj.¦field); end endmodule');
+    assert.equal(member.context.kind, 'member');
+    assert.equal(member.context.receiver, 'obj');
+    assert.equal(cursor('module tb; initial begin s.m_burst(.tdata(d)¦); end endmodule').context.kind, 'general');
 });

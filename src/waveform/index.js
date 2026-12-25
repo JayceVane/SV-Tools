@@ -6,6 +6,7 @@ const { bindWaveformPanel } = require('./host');
 const { collectSourceContext } = require('./source-roles');
 const { createImageFiles } = require('../graphics/image-files');
 const { createLayoutFiles } = require('./layout-files');
+const { createLayoutSession } = require('./layout-session');
 const { createWaveformRegistry } = require('./registry');
 
 /** 注册 VCD/FST 自定义编辑器、仿真联动入口和文本/波形切换命令。 */
@@ -13,13 +14,18 @@ function activateWaveViewer(context, deps) {
     const vscode = deps?.vscode || require('vscode');
     const registry = createWaveformRegistry();
     context.subscriptions.push(registry);
+    // 自动布局记忆写入工作区 .svtools/wave-layouts/，随项目保留且不依赖 VS Code 配置同步。
+    const layoutSession = createLayoutSession({ rootFor: filePath => {
+        try { return vscode.workspace.getWorkspaceFolder?.(vscode.Uri.file(filePath))?.uri.fsPath; } catch { return undefined; }
+    } });
+    context.subscriptions.push(layoutSession);
     function attach(filePath, panel, sourceFile) {
         const key = path.resolve(filePath);
         registry.assertAvailable(key);
         sourceFile ||= registry.sourceFile(key);
         panel.webview.options = { enableScripts: true, localResourceRoots: [] };
         let registration,fileWatch,fileChanged=false;
-        const base = bindWaveformPanel({ filePath: key, panel, channel: deps?.channel, imageFiles: createImageFiles({ vscode, sourcePath: key }), layoutFiles: createLayoutFiles({ vscode, filePath: key }),
+        const base = bindWaveformPanel({ filePath: key, panel, channel: deps?.channel, imageFiles: createImageFiles({ vscode, sourcePath: key }), layoutFiles: createLayoutFiles({ vscode, filePath: key }), layoutSession,
             onCircuit:message=>message.type==='circuit-link'?registration?.configure():registration?.trace(message.key,message.direction),
             onCursors:cursor=>registration?.cursors(cursor),
             onSourceChange: deps?.sourceCatalog?.onDidChange,
@@ -49,7 +55,16 @@ function activateWaveViewer(context, deps) {
         const binding = attach(key, panel, sourceFile); await binding.loaded; return binding;
     }
     async function prepareForSimulation(options) {
-        const lease = await registry.prepareForSimulation(options);
+        const lease = await registry.prepareForSimulation(options, { beforeClose: async records => {
+            if (!layoutSession) return;
+            for (const record of records) {
+                try {
+                    const layout = await record.binding.captureLayout?.(undefined, { forStorage: true });
+                    if (layout) await layoutSession.set(record.file, layout);
+                } catch (error) { deps?.channel?.appendLine('[VCD] 自动保存布局失败：' + error.message); }
+            }
+            await layoutSession.flush();
+        }});
         try {
             const tabs = (vscode.window.tabGroups?.all || []).flatMap(group => group.tabs).filter(tab => {
                 const uri = tab.input?.uri;

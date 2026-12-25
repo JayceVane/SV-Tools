@@ -2,12 +2,11 @@
 const { isDeepStrictEqual } = require('node:util');
 const { fail } = require('../agent/protocol');
 const { text, id, list, relative } = require('./workflow-values');
-const engines = new Set(['iverilog', 'xsim']);
+const adapters = require('../toolchains/verification-adapters');
 
 /** 仅由已启用的工具适配器注册；发现私有源码本身不启用能力。 */
-function registerEngine(name) {
-    if (!/^[a-z][a-z0-9-]{0,31}$/.test(name)) fail('INVALID_ARGUMENT', '验证引擎名称不合法');
-    engines.add(name);
+function registerEngine(name, options) {
+    adapters.register(name, options);
 }
 
 function parameters(value = {}) {
@@ -25,11 +24,15 @@ function normalize(raw, module) {
     const keys = ['profile', 'top', 'engine', 'defines', 'sources', 'cases', 'configurations', 'independentReview', 'preparationRequired'];
     if (!raw || Array.isArray(raw) || typeof raw !== 'object' || Object.keys(raw).some(key => !keys.includes(key))) fail('INVALID_ARGUMENT', 'verificationPlan 含未知字段或不是对象');
     const profile = raw.profile || 'rtl';
-    if (!['rtl', 'cdc'].includes(profile) || !engines.has(raw.engine)) fail('INVALID_ARGUMENT', 'verificationPlan 需要 profile=rtl|cdc 和 engine=' + [...engines].join('|'));
+    if (!['rtl', 'cdc'].includes(profile)) fail('INVALID_ARGUMENT', 'verificationPlan 需要 profile=rtl|cdc');
+    if (!adapters.has(raw.engine)) {
+        const problem = adapters.errorFor(raw.engine);
+        fail('INVALID_ARGUMENT', 'verificationPlan 需要已启用的 engine；' + problem.message, problem.details);
+    }
     for (const field of ['independentReview', 'preparationRequired']) if (raw[field] !== undefined && typeof raw[field] !== 'boolean') fail('INVALID_ARGUMENT', field + ' 必须为布尔值');
     const sources = strings(raw.sources || [], '验证准备输入').map(file => relative(file, '验证准备输入'));
     if (raw.preparationRequired && !sources.length) fail('INVALID_ARGUMENT', '必需验证准备需要声明 sources');
-    const cases = list(raw.cases, '验证计划 cases', 10000).map(item => {
+    const cases = list(raw.cases ?? [], '验证计划 cases', 10000).map(item => {
         shape(item, ['id','requirements','minChecks','coverage'], '计划用例');
         const requirements = strings(item.requirements, '用例需求');
         if (!requirements.length || requirements.some(req => !module.requirements.includes(req))) fail('INVALID_ARGUMENT', '计划用例需要关联模块需求');
@@ -40,7 +43,9 @@ function normalize(raw, module) {
         for (const [name, minimum] of Object.entries(coverage)) { id(name, '覆盖计数'); if (!Number.isSafeInteger(minimum) || minimum < 1) fail('INVALID_ARGUMENT', '覆盖计数门槛必须为正整数'); }
         return { id: id(item.id, '计划用例'), requirements, minChecks, coverage };
     });
-    if (!cases.length || new Set(cases.map(item => item.id)).size !== cases.length || module.requirements.some(req => !cases.some(item => item.requirements.includes(req)))) fail('INVALID_ARGUMENT', '计划用例必须唯一且覆盖模块全部需求');
+    const simulationRequirements = module.requirements.filter(req => (module.requirementMethods?.[req] || 'simulation') === 'simulation');
+    if (new Set(cases.map(item => item.id)).size !== cases.length || (simulationRequirements.length && (!cases.length || simulationRequirements.some(req => !cases.some(item => item.requirements.includes(req))))))
+        fail('INVALID_ARGUMENT', '计划用例必须唯一且覆盖模块全部仿真需求');
     const configurations = list(raw.configurations, 'configurations', 128).map(item => {
         shape(item, ['id','parameters','seeds','deltaSignals'], '运行配置');
         const seeds = strings(item.seeds, 'seeds');
@@ -57,21 +62,37 @@ function runConfiguration(module, report, issues, check) {
     const plan = module.verificationPlan;
     if (!plan) {
         if (Object.keys(module.parameters).length || report.parameters !== undefined || report.runConfig?.parameters !== undefined) {
-            if (!isDeepStrictEqual(parameters(report.runConfig?.parameters ?? report.parameters), parameters(module.parameters))) issues.push({ check, message: '运行参数与设计候选不一致' });
+            const expected = parameters(module.parameters), actual = parameters(report.runConfig?.parameters ?? report.parameters);
+            if (!isDeepStrictEqual(actual, expected)) issues.push({ check, message: '运行参数与设计候选不一致',
+                details: { expectedParameters: expected, actualParameters: actual } });
         }
         return;
     }
     const actual = report.runConfig;
     const configuration = plan.configurations.find(item => item.id === actual?.configuration);
-    if (!configuration || actual.top !== plan.top || actual.engine !== plan.engine || !isDeepStrictEqual(parameters(actual.parameters), configuration.parameters)
-        || !isDeepStrictEqual(actual.defines, plan.defines) || !configuration.seeds.includes(actual.seed)) {
-        issues.push({ check, message: '运行配置未匹配验证计划的 top、引擎、参数、宏或种子' }); return;
+    const problems = [];
+    if (!configuration) problems.push({ field: 'configuration', expected: plan.configurations.map(item => item.id), actual: actual?.configuration ?? null });
+    else {
+        if (actual.top !== plan.top) problems.push({ field: 'top', expected: plan.top, actual: actual.top ?? null });
+        if (actual.engine !== plan.engine) problems.push({ field: 'engine', expected: plan.engine, actual: actual.engine ?? null });
+        if (!isDeepStrictEqual(parameters(actual.parameters), configuration.parameters))
+            problems.push({ field: 'parameters', expected: configuration.parameters, actual: parameters(actual.parameters) });
+        if (!isDeepStrictEqual(actual.defines, plan.defines)) problems.push({ field: 'defines', expected: plan.defines, actual: actual.defines ?? null });
+        if (!configuration.seeds.includes(actual.seed)) problems.push({ field: 'seed', expected: configuration.seeds, actual: actual.seed ?? null });
+    }
+    if (problems.length) {
+        issues.push({ check, message: '运行配置未匹配验证计划的 top、引擎、参数、宏或种子：' + problems.map(item => item.field).join('/'),
+            details: { configuration: actual?.configuration ?? null, expected: { top: plan.top, engine: plan.engine, defines: plan.defines,
+                configuration: configuration?.id ?? null, parameters: configuration?.parameters ?? null, seeds: configuration?.seeds ?? null },
+                actual: actual ?? null, problems } });
+        return;
     }
     return configuration.id + '/' + actual.seed;
 }
 function cases(module, report, issues, check) {
     const actual = list(report.cases, 'cases', 10000), covered = new Set(), seen = new Set();
-    if (!actual.length) issues.push({ check, message: '没有功能用例结果' });
+    const simulationRequirements = module.requirements.filter(req => (module.requirementMethods?.[req] || 'simulation') === 'simulation');
+    if (!actual.length && simulationRequirements.length) issues.push({ check, message: '没有功能用例结果' });
     for (const item of actual) {
         id(item.id, '用例ID'); if (seen.has(item.id)) fail('EVIDENCE_INVALID', '用例ID重复'); seen.add(item.id);
         const refs = list(item.requirements, '用例需求');
@@ -79,7 +100,7 @@ function cases(module, report, issues, check) {
         if (item.status !== 'passed' || typeof item.oracle !== 'string' || !item.oracle.trim()) issues.push({ check, message: '用例未通过或缺少独立期望：' + item.id });
         for (const req of refs) covered.add(req);
     }
-    for (const req of module.requirements) if (!covered.has(req)) issues.push({ check, message: '需求缺少功能用例：' + req });
+    for (const req of simulationRequirements) if (!covered.has(req)) issues.push({ check, message: '需求缺少功能用例：' + req });
     for (const expected of module.verificationPlan?.cases || []) {
         const found = actual.find(item => item.id === expected.id);
         if (!found || expected.requirements.some(req => !found.requirements.includes(req)) || !Number.isSafeInteger(found.checks) || found.checks < expected.minChecks) {

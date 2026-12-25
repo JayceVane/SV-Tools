@@ -79,6 +79,60 @@ async function listProjects(workspace) {
     return candidates;
 }
 
+const filesetMeta = sets => sets.map(({name,type,top,files}) => ({ name, type, top, files: Array.isArray(files) ? files.length : 0 }));
+const commandArgument = value => /[\s"^&|<>()%!]/.test(value) ? '"' + value.replaceAll('"', '""') + '"' : value;
+/** 省略 --fileset 时按 --file 成员关系和 --top 自动匹配唯一文件集；有歧义时保留候选。 */
+function selectFileset(sets, options, workspace) {
+    const availableFilesets = filesetMeta(sets);
+    if (options.fileset) {
+        const choices = sets.filter(set => set.name === options.fileset);
+        if (choices.length !== 1) fail('FILESET_NOT_FOUND', '找不到文件集：' + options.fileset, {
+            fileset: options.fileset, availableFilesets,
+            suggestedCommand: 'svtools-agent project inspect --workspace . --fileset ' + commandArgument(availableFilesets[0]?.name || 'workspace')
+        });
+        return choices[0];
+    }
+    const requested = options.file ? path.resolve(workspace, options.file) : null;
+    let choices = requested ? sets.filter(set => (set.files || []).some(member => keyOf(member) === keyOf(requested))) : [];
+    if (choices.length > 1 && options.top) {
+        const narrowed = choices.filter(set => set.top === options.top);
+        if (narrowed.length) choices = narrowed;
+    }
+    if (!choices.length && options.top) {
+        const byTop = sets.filter(set => set.top === options.top);
+        if (byTop.length) choices = byTop;
+    }
+    if (!choices.length) choices = sets.filter(set => set.type === 'DesignSrcs');
+    if (choices.length !== 1) fail('AMBIGUOUS_FILESET', '请显式选择一个文件集', {
+        candidates: choices.map(({name,type,top}) => ({name,type,top})), availableFilesets,
+        file: options.file || null, top: options.top || null,
+        suggestedCommand: 'svtools-agent project inspect --workspace . --fileset ' + commandArgument(choices[0]?.name || availableFilesets[0]?.name || 'workspace')
+    });
+    return choices[0];
+}
+
+/** 目标文件不在当前文件集时，给出可用文件集、可能的所属集和可执行命令。 */
+function missingContextFailure(sets, selected, members, options, workspace, file) {
+    const availableFilesets = sets.length ? filesetMeta(sets)
+        : [{ name: 'workspace', type: 'Workspace', top: null, files: members.length }];
+    const matches = options.file ? sets.filter(set => (set.files || []).some(member => keyOf(member) === keyOf(file))) : [];
+    const suggested = matches.length === 1 ? matches[0] : null;
+    const base = ['svtools-agent', 'simulate', '--workspace', '.'];
+    if (options.file) base.push('--file', commandArgument(options.file));
+    if (options.top) base.push('--top', commandArgument(options.top));
+    const suggestedCommand = suggested
+        ? [...base, '--fileset', suggested.name].join(' ')
+        : sets.length ? ['svtools-agent', 'project', 'inspect', '--workspace', '.', '--fileset', sets[0].name].join(' ')
+        : 'svtools-agent project inspect --workspace .';
+    fail('FILE_NOT_IN_CONTEXT', '目标文件不在当前工程/文件集中', {
+        file, requestedFile: options.file || null,
+        selectedFileset: selected?.name || 'workspace',
+        availableFilesets,
+        suggestedFileset: suggested?.name || null,
+        suggestedCommand
+    });
+}
+
 async function resolveContext(input = {}, { requireVirtualWorkspace = false } = {}) {
     const { options, configPath, configHash } = await readOptions(input), { workspace } = options;
     // 文本类预算由配置驱动（默认沿用64MiB/8MiB）；二进制输入使用独立预算，见 vivado-inputs。
@@ -96,11 +150,11 @@ async function resolveContext(input = {}, { requireVirtualWorkspace = false } = 
     const snapshot = project ? await readProjectSnapshot(project, { workspaceRoot: workspace, withDocument:true }) : null;
     const sets = snapshot?.sets.filter(set => ['DesignSrcs','SimulationSrcs'].includes(set.type)) || [];
     let selected;
-    if (sets.length) {
-        const choices = options.fileset ? sets.filter(set => set.name === options.fileset) : sets.filter(set => set.type === 'DesignSrcs');
-        if (choices.length !== 1) fail('AMBIGUOUS_FILESET', '请显式选择一个文件集', { candidates: sets.map(({name,type,top}) => ({name,type,top})) });
-        selected = choices[0];
-    } else if (options.fileset && options.fileset !== 'workspace') fail('FILESET_NOT_FOUND', '工作区模式没有所选文件集');
+    if (sets.length) selected = selectFileset(sets, options, workspace);
+    else if (options.fileset && options.fileset !== 'workspace') fail('FILESET_NOT_FOUND', '工作区模式没有所选文件集', {
+        fileset: options.fileset, availableFilesets: [{ name: 'workspace', type: 'Workspace', top: null, files: 0 }],
+        suggestedCommand: 'svtools-agent project inspect --workspace .'
+    });
     const designSets=sets.filter(set=>set.type==='DesignSrcs');
     if(selected?.type==='SimulationSrcs' && designSets.length>1) fail('AMBIGUOUS_SOURCESET','仿真文件集关联了多个候选设计文件集，M1要求唯一设计文件集',{candidates:designSets.map(set=>set.name)});
     const selectedSets=selected ? selected.type==='DesignSrcs'?[selected]:[...designSets,selected] : [];
@@ -178,7 +232,7 @@ async function resolveContext(input = {}, { requireVirtualWorkspace = false } = 
         }
     }
     const file = options.file ? path.resolve(workspace, options.file) : null;
-    if (file && !members.some(member => keyOf(member) === keyOf(file))) fail('FILE_NOT_IN_CONTEXT','目标文件不在当前工程/文件集中',{file});
+    if (file && !members.some(member => keyOf(member) === keyOf(file))) missingContextFailure(sets, selected, members, options, workspace, file);
     const top = options.top || selected?.top || null;
     const context = { id: hash(JSON.stringify([workspace,project?.path || null,selected?.name || 'workspace'])),
         workspace, project: snapshot ? {kind:snapshot.kind,path:snapshot.path,name:snapshot.name} : null,

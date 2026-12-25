@@ -2,9 +2,29 @@
 
 const { randomBytes } = require('node:crypto');
 const path = require('node:path');
-const { MANIFEST, loadReview, verifiedFile, verifiedNote, verifyObservationLink, revealObservation, loadReviewSample } = require('./review-model');
+const { MANIFEST, loadReview, verifiedFile, verifiedNote, verifyObservationLink, inspectObservation, inspectRule, loadReviewSample } = require('./review-model');
 const history = require('./note-history-store');
 const { findDesignNote, pinFromEditor } = require('./review-pin');
+
+/** 从已核对的清单取时刻和信号。单项冲突只定位该信号，不把同名声明全部加到波形。 */
+function reviewWaveFocus(sample, metadata, signal) {
+    const model = require('../waveform/model');
+    const at = model.parseTime(sample.at, metadata.secondsPerTick);
+    if (at === null || at > metadata.endTime) throw new Error('采样点超出波形范围。');
+    if (signal !== undefined && !sample.signals.includes(signal)) throw new Error('信号不在当前采样中。');
+    const requested = new Set(signal === undefined ? sample.signals : [signal]);
+    const keys = [];
+    for (const variable of model.prepareSignals(metadata.vars)) {
+        const key = model.signalKey(variable);
+        if (requested.has(variable.path)) keys.push(key);
+        variable.bitPaths?.forEach((member, index) => {
+            if (requested.has(member)) keys.push(JSON.stringify(['$bit', key, variable.width - index - 1]));
+        });
+    }
+    if (signal !== undefined && keys.length > 1) throw new Error('存在多个同名信号，无法唯一定位。');
+    if (!keys.length) throw new Error('当前波形未找到采样信号。');
+    return { keys, at };
+}
 
 function reviewHtml(webview, vscode, extensionUri) {
     const resource = name => webview.asWebviewUri(vscode.Uri.joinPath(extensionUri, 'src', 'design', name));
@@ -14,27 +34,42 @@ function reviewHtml(webview, vscode, extensionUri) {
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src ${webview.cspSource}; script-src 'nonce-${nonce}';">
 <link rel="stylesheet" href="${resource('review.css')}"><title>设计讲解</title></head>
 <body><main>
-    <header class="page-header"><h1 id="title">设计讲解</h1><button id="refresh" type="button">重新读取</button></header>
+    <header class="page-header"><h1 id="title">设计讲解</h1>
+        <div class="step-buttons">
+            <div role="group" class="modes" aria-label="核验模式">
+                <button id="quick" type="button" aria-pressed="true">快速核验</button>
+                <button id="derive" type="button" aria-pressed="false">独立推导</button>
+            </div>
+            <button id="refresh" type="button">重新读取</button>
+        </div>
+    </header>
     <p id="status" role="status" aria-live="polite">正在读取设计讲解…</p>
     <div id="content" class="layout" hidden>
-        <nav aria-label="待核对的行为"><h2>待核对的行为</h2><div id="rules"></div></nav>
+        <nav id="rule-list" aria-label="待核对的行为"><h2>待核对的行为</h2><div id="rules"></div></nav>
         <article id="review" aria-labelledby="rule-title">
-            <div id="module" class="module-name"></div>
-            <h2 id="rule-title"></h2>
-            <div id="frozen-note" class="frozen-note" hidden></div>
-            <p id="contract" class="contract"></p>
-            <p id="mechanism"></p>
+            <div class="rule-heading">
+                <div id="module" class="module-name"></div>
+                <h2 id="rule-title"></h2>
+                <div id="frozen-note" class="frozen-note" hidden></div>
+            </div>
+            <div class="explanation">
+                <p id="contract" class="contract"></p>
+                <p id="mechanism"></p>
+            </div>
             <section id="change-review" aria-labelledby="changes-title" hidden>
                 <h3 id="changes-title">候选变更与复核重点</h3>
                 <div id="changes"></div>
             </section>
-            <section aria-labelledby="event-title">
+            <section class="event-list" aria-labelledby="event-title">
                 <div class="event-header"><h3 id="event-title">按事件查看</h3><div class="step-buttons">
                     <button id="previous" type="button">上一步</button><button id="next" type="button">下一步</button>
                 </div></div>
                 <div id="steps" class="steps" aria-label="事件列表"></div>
-                <ol id="flow" class="flow" aria-label="当前事件相关环节"></ol>
+                <p id="overview-status" class="muted" role="status" hidden></p>
                 <div id="step-links" class="evidence-links"></div>
+            </section>
+            <section class="event-context" aria-label="当前事件的设计依据">
+                <ol id="flow" class="flow" aria-label="当前事件相关环节"></ol>
                 <section id="interface-review" aria-labelledby="interfaces-title" hidden>
                     <h4 id="interfaces-title">此处涉及的模块约定</h4>
                     <div id="interfaces"></div>
@@ -42,9 +77,11 @@ function reviewHtml(webview, vscode, extensionUri) {
             </section>
             <section class="verification" aria-labelledby="verification-title">
                 <h3 id="verification-title">从用例推导结果</h3>
-                <dl><dt>激励</dt><dd id="stimulus"></dd><dt>检查方法</dt><dd id="checker"></dd>
-                    <dt>此时预期</dt><dd id="expected"></dd></dl>
-                <ul id="expected-values" class="expected-values" aria-label="本事件的预期值" hidden></ul>
+                <dl><dt>此时预期</dt><dd id="expected"></dd></dl>
+                <details id="method" open><summary>激励、检查方法与预期值</summary>
+                    <dl><dt>激励</dt><dd id="stimulus"></dd><dt>检查方法</dt><dd id="checker"></dd></dl>
+                    <ul id="expected-values" class="expected-values" aria-label="本事件的预期值" hidden></ul>
+                </details>
                 <button id="reveal" type="button" aria-controls="observed" aria-expanded="false">查看实际结果</button>
                 <div id="observed" class="observed" aria-live="polite" hidden></div>
             </section>
@@ -97,7 +134,7 @@ function activateReviewView(context, { vscode, projects, waveViewer, showArchite
             reveal(selection) { panel.reveal(); if (selection) { focus = selection; void refresh(); } },
             dispose: () => panel.dispose()
         });
-        let current, revision = 0, architectureRequest = 0, disposed = false;
+        let current, revision = 0, architectureRequest = 0, overviewRequest = 0, disposed = false;
         const linkColumn = () => panel.viewColumn !== undefined && panel.viewColumn < vscode.ViewColumn.Nine
             ? panel.viewColumn + 1 : vscode.ViewColumn.Beside;
         const post = data => {
@@ -116,7 +153,8 @@ function activateReviewView(context, { vscode, projects, waveViewer, showArchite
                 const message = focus?.noteId && !focusRule ? '当前 Note 尚未关联设计讲解中的定版记录。' : '';
                 const focusEvent = focus?.eventId;
                 focus = undefined;
-                await post({ type: 'review', revision: version, ...loaded.snapshot, focusRule, focusEvent, message });
+                const initialMode = vscode.workspace.getConfiguration('svtools', vscode.Uri.file(root)).get('design.reviewMode');
+                await post({ type: 'review', revision: version, ...loaded.snapshot, focusRule, focusEvent, message, initialMode });
             } catch (error) {
                 if (version !== revision) return;
                 await post({ type: 'load-error', revision: version, text: error.code === 'ENOENT' ?
@@ -144,10 +182,20 @@ function activateReviewView(context, { vscode, projects, waveViewer, showArchite
             if (!current || message?.revision !== version || typeof message.token !== 'string'
                 || !Number.isSafeInteger(message.interaction)) return;
             const metadata = { revision: version, token: message.token, interaction: message.interaction };
+            if (message.type === 'cancel-overview') { overviewRequest++; return; }
+            if (message.type === 'overview') {
+                const rule = current.snapshot.rules.find(item => item.id === message.token);
+                if (!rule) return;
+                const request = ++overviewRequest;
+                const active = () => !disposed && version === revision && request === overviewRequest;
+                const records = await inspectRule(root, current, rule, active);
+                if (active()) await post({ type: 'overview', ...metadata,
+                    rows: [...records].map(([token, record]) => ({ token, ...record })) });
+                return;
+            }
             if (message.type === 'observation') {
-                const request = current.observations.get(message.token);
-                if (!request) return;
-                const response = await revealObservation(root, request);
+                if (!current.observations.has(message.token)) return;
+                const response = await inspectObservation(root, current, message.token);
                 if (version === revision)
                     await post({ type: 'observation', ...metadata, ...response });
                 return;
@@ -187,17 +235,7 @@ function activateReviewView(context, { vscode, projects, waveViewer, showArchite
                         if (version !== revision || disposed) return;
                         const metadata = binding.getMetadata();
                         if (!metadata) throw new Error('波形尚未加载。');
-                        const model = require('../waveform/model');
-                        const at = model.parseTime(link.sample.at, metadata.secondsPerTick);
-                        if (at === null || at > metadata.endTime) throw new Error('采样点超出波形范围。');
-                        const requested = new Set(link.sample.signals);
-                        const keys = model.prepareSignals(metadata.vars).flatMap(signal => {
-                            const key = model.signalKey(signal);
-                            if (requested.has(signal.path)) return [key];
-                            return (signal.bitPaths || []).flatMap((member, index) => requested.has(member)
-                                ? [JSON.stringify(['$bit', key, signal.width - index - 1])] : []);
-                        });
-                        await binding.revealSignals({ keys, at });
+                        await binding.revealSignals(reviewWaveFocus(link.sample, metadata, message.signal));
                     }
                 } else {
                     const doc = await vscode.workspace.openTextDocument(vscode.Uri.file(file));
@@ -255,4 +293,4 @@ function activateReviewView(context, { vscode, projects, waveViewer, showArchite
     return { open };
 }
 
-module.exports = { activateReviewView };
+module.exports = { activateReviewView, reviewWaveFocus };
